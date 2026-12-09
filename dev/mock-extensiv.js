@@ -18,6 +18,7 @@ function makePdf(title, widthPt, heightPt) {
     `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${widthPt} ${heightPt}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>`,
     `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Title (${title.replace(/ #\d+$/, '')}) /Producer (Mock Extensiv) >>`,
   ];
   let out = '%PDF-1.4\n';
   const offsets = [];
@@ -28,7 +29,7 @@ function makePdf(title, widthPt, heightPt) {
   const xref = out.length;
   out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
   for (const o of offsets) out += `${String(o).padStart(10, '0')} 00000 n \n`;
-  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, 'latin1');
 }
 
@@ -46,7 +47,9 @@ button{padding:6px 10px}.primary_color{background:#0f8a8a;color:#fff;border:0;bo
 table{border-collapse:collapse;width:100%}td{border-bottom:1px solid #eee;padding:4px 8px}</style></head>
 <body>
 <div class="toolbar">
-  <button class="primary_color" id="pick">Create pick ticket (blank tab, then CDN)</button>
+  <button class="primary_color" id="blobpick">Pick ticket (blob, like real Extensiv)</button>
+  <button class="primary_color" id="bloblabel">Shipping label 4x6 (blob)</button>
+  <button class="primary_color" id="pick">Pick ticket (blank tab, then CDN)</button>
   <button class="primary_color" id="receipt">Receipt ticket (direct)</button>
   <button class="primary_color" id="pack">Packing slip (direct)</button>
   <button class="primary_color" id="label">Shipping label 4x6</button>
@@ -68,6 +71,15 @@ document.getElementById('receipt').onclick = () => later(() => window.open('/cdn
 document.getElementById('pack').onclick = () => later(() => window.open('/cdn/PackingSlip_' + (n++) + '.pdf'));
 document.getElementById('label').onclick = () => later(() => window.open('/cdn/ShippingLabel_' + (n++) + '.pdf'));
 document.getElementById('pallet').onclick = () => later(() => window.open('/cdn/PalletId_' + (n++) + '.pdf'));
+// Real Extensiv: the PDF is built in the WMS frame and opened as a blob: URL.
+async function openBlob(kind) {
+  const res = await fetch('/cdn/' + kind + '_' + (n++) + '.pdf');
+  const url = URL.createObjectURL(await res.blob());
+  window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+document.getElementById('blobpick').onclick = () => openBlob('PickTicket');
+document.getElementById('bloblabel').onclick = () => openBlob('ShippingLabel');
 document.getElementById('help').onclick = () => window.open('/help');
 </script></body></html>`;
 

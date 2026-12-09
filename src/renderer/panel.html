@@ -7,11 +7,17 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body class="panel">
+  <!-- Shown when the panel is collapsed: a strip on the right edge. -->
+  <button id="rail" class="rail" title="Show documents (Ctrl/Cmd+\)">
+    <span id="rail-count" class="rail-count" hidden></span>
+    <span class="rail-label">Documents</span>
+  </button>
+
   <header class="bar">
     <h1>Documents</h1>
     <div class="bar-actions">
       <button id="settings" class="icon" title="Settings">⚙</button>
-      <button id="close" class="icon" title="Hide panel (Ctrl/Cmd+\)">✕</button>
+      <button id="close" class="icon" title="Collapse panel (Ctrl/Cmd+\)">⟩</button>
     </div>
   </header>
 

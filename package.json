@@ -6,6 +6,7 @@
   "main": "src/main/main.js",
   "private": true,
   "scripts": {
+    "postinstall": "node dev/brand-electron.js",
     "start": "electron .",
     "dev": "electron . --debug-docs",
     "mock": "node dev/mock-extensiv.js",

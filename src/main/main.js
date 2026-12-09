@@ -115,14 +115,16 @@ function extensivPrefs(ses) {
   };
 }
 
+// Width of the collapsed "Documents" strip on the right edge.
+const RAIL_WIDTH = 34;
+
 function layout() {
   if (!win) return;
   const { width, height } = win.getContentBounds();
   const open = settings.get('panelOpen');
-  const panelWidth = open ? Math.min(settings.get('panelWidth'), Math.floor(width * 0.6)) : 0;
+  const panelWidth = open ? Math.min(settings.get('panelWidth'), Math.floor(width * 0.6)) : RAIL_WIDTH;
   extensivView.setBounds({ x: 0, y: 0, width: width - panelWidth, height });
   panelView.setBounds({ x: width - panelWidth, y: 0, width: panelWidth, height });
-  panelView.setVisible(open);
 }
 
 function setPanelOpen(open) {

@@ -22,6 +22,7 @@ async function init() {
   window.desk.onSettingsChanged((s) => { settings = s; render(); });
 
   $('close').onclick = () => window.desk.togglePanel();
+  $('rail').onclick = () => window.desk.togglePanel();
   $('settings').onclick = () => window.desk.openSettings();
   $('print').onclick = () => {
     const value = $('printer').value;
@@ -32,6 +33,12 @@ async function init() {
 }
 
 function render() {
+  document.body.classList.toggle('collapsed', !settings.panelOpen);
+  const waiting = docs.filter((d) => d.status === 'new' || d.status === 'error').length;
+  $('rail-count').hidden = waiting === 0;
+  $('rail-count').textContent = waiting;
+  $('rail').title = `${waiting ? `${waiting} not printed. ` : ''}Show documents (Ctrl/Cmd+\\)`;
+
   const list = $('list');
   list.replaceChildren(...docs.map(renderItem));
   $('empty').hidden = docs.length > 0;

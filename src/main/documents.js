@@ -35,11 +35,17 @@ class DocumentManager extends EventEmitter {
    * `openInApp(url)` is called for new tabs that are not documents.
    */
   attach(contents, openInApp) {
-    contents.setWindowOpenHandler(({ url, frame }) => {
-      this.#log({ event: 'window-open', url, frame: frame?.url });
+    contents.setWindowOpenHandler(({ url }) => {
+      this.#log({ event: 'window-open', url });
 
       if (/^https?:/i.test(url)) {
         this.captureUrl(url, { openInApp });
+        return { action: 'deny' };
+      }
+
+      // Extensiv builds the PDF in the WMS frame and opens it as a blob: URL.
+      if (/^blob:/i.test(url)) {
+        this.captureBlob(contents, url, { openInApp });
         return { action: 'deny' };
       }
 
@@ -65,18 +71,19 @@ class DocumentManager extends EventEmitter {
         if (done) return;
         done = true;
         clearTimeout(timer);
-        if (url) this.captureUrl(url, { openInApp });
+        if (/^blob:/i.test(url)) this.captureBlob(contents, url, { openInApp });
+        else if (url) this.captureUrl(url, { openInApp });
         if (!win.isDestroyed()) win.destroy();
       };
+      const isTarget = (url) => /^(https?|blob):/i.test(url);
       win.webContents.on('will-navigate', (e, url) => {
-        if (/^https?:/i.test(url)) { e.preventDefault(); finish(url); }
+        if (isTarget(url)) { e.preventDefault(); finish(url); }
       });
       win.webContents.on('did-start-navigation', (details) => {
-        const url = details.url;
-        if (details.isMainFrame && /^https?:/i.test(url)) finish(url);
+        if (details.isMainFrame && isTarget(details.url)) finish(details.url);
       });
       win.webContents.on('will-redirect', (e, url) => {
-        if (/^https?:/i.test(url)) { e.preventDefault(); finish(url); }
+        if (isTarget(url)) { e.preventDefault(); finish(url); }
       });
       const timer = setTimeout(() => {
         if (done || win.isDestroyed()) return;
@@ -86,6 +93,42 @@ class DocumentManager extends EventEmitter {
       }, BLANK_TAB_TIMEOUT_MS);
       win.on('closed', () => clearTimeout(timer));
     });
+  }
+
+  /**
+   * A blob: URL only resolves inside the origin that created it, so read it
+   * from that frame (e.g. the 3w.extensiv.com WMS iframe) and hand the bytes
+   * back here. The page's `pageUrl` is kept as a classification hint.
+   */
+  async captureBlob(contents, url, { openInApp } = {}) {
+    let origin;
+    try { origin = new URL(url.slice(5)).origin; } catch { origin = null; }
+    const frames = contents.mainFrame.framesInSubtree.filter((f) => !origin || f.origin === origin);
+    const READ_BLOB = `(async () => {
+      const r = await fetch(${JSON.stringify(url)});
+      const b = await r.blob();
+      const buf = new Uint8Array(await b.arrayBuffer());
+      let s = '';
+      for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      return { type: b.type, data: btoa(s), pageUrl: location.href, pageTitle: document.title };
+    })()`;
+
+    for (const frame of frames) {
+      try {
+        const r = await frame.executeJavaScript(READ_BLOB);
+        const bytes = Buffer.from(r.data, 'base64');
+        this.#log({ event: 'blob-read', url, type: r.type, bytes: bytes.length, pageUrl: r.pageUrl, pageTitle: r.pageTitle });
+        if (bytes.subarray(0, 5).toString() === '%PDF-') {
+          await this.addPdf(bytes, { url, fileName: '', pageUrl: r.pageUrl });
+        } else {
+          openInApp?.(url); // Not a PDF (an HTML blob?): show it as-is.
+        }
+        return;
+      } catch (err) {
+        this.#log({ event: 'blob-read-failed', url, frame: frame.url, error: String(err) });
+      }
+    }
+    this.#log({ event: 'blob-unreadable', url, frames: frames.length });
   }
 
   /** Fetch a URL and decide whether it is a document or just a page. */
@@ -180,13 +223,18 @@ class DocumentManager extends EventEmitter {
 
   // --------------------------------------------------------------- documents
 
-  async addPdf(bytes, { url, fileName }) {
+  async addPdf(bytes, { url, fileName, pageUrl = '' }) {
     const id = crypto.randomUUID();
     const filePath = path.join(this.dir, `${id}.pdf`);
     fs.writeFileSync(filePath, bytes);
 
     const pageSize = readPageSize(bytes);
-    const type = this.classify(url, fileName, pageSize);
+    const info = readPdfInfo(bytes);
+    // Blob URLs say nothing, so the PDF's own title/subject and the Extensiv
+    // screen it came from are matched too.
+    const hints = [info.title, info.subject, info.keywords, pageUrl].filter(Boolean).join(' ');
+    if (!fileName) fileName = info.title ? `${safeName(info.title)}.pdf` : 'document.pdf';
+    const type = this.classify(`${url} ${hints}`, fileName, pageSize);
     const typeCfg = this.settings.get('docTypes')[type];
     const doc = {
       id,
@@ -204,7 +252,7 @@ class DocumentManager extends EventEmitter {
     };
     this.docs.unshift(doc);
     for (const old of this.docs.splice(MAX_DOCS)) fs.rmSync(old.filePath, { force: true });
-    this.#log({ event: 'document', id, url, fileName, pageSize, type });
+    this.#log({ event: 'document', id, url, fileName, pageSize, info, pageUrl, type, file: filePath });
 
     this.emit('updated');
     if (typeCfg.showInPanel || !typeCfg.autoPrint) this.emit('focus', id);
@@ -321,6 +369,28 @@ function readPageSize(bytes) {
   return { widthIn: +w.toFixed(2), heightIn: +h.toFixed(2), media };
 }
 
+// Pull Title/Subject/Keywords/Creator/Producer from the PDF's Info dictionary
+// when it isn't compressed. Handles (literal) and <FEFF hex> strings.
+function readPdfInfo(bytes) {
+  const text = bytes.toString('latin1');
+  const out = {};
+  for (const key of ['Title', 'Subject', 'Keywords', 'Creator', 'Producer']) {
+    const lit = text.match(new RegExp(`/${key}\\s*\\(((?:\\\\.|[^\\\\)])*)\\)`));
+    const hex = text.match(new RegExp(`/${key}\\s*<([0-9A-Fa-f\\s]+)>`));
+    let value = null;
+    if (lit) value = lit[1].replace(/\\([()\\])/g, '$1');
+    else if (hex) value = decodeHexString(hex[1].replace(/\s+/g, ''));
+    if (value) out[key.toLowerCase()] = value.replace(/^\uFEFF/, '').trim();
+  }
+  return out;
+}
+
+function decodeHexString(hex) {
+  const buf = Buffer.from(hex, 'hex');
+  if (buf[0] === 0xfe && buf[1] === 0xff) return buf.subarray(2).swap16().toString('utf16le');
+  return buf.toString('latin1');
+}
+
 function fileNameFrom(disposition, url, ext = '') {
   const m = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
   if (m) { try { return decodeURIComponent(m[1]); } catch { return m[1]; } }
@@ -332,4 +402,4 @@ function safeName(name) {
   return name.replace(/[^\w.-]+/g, '_').slice(0, 80);
 }
 
-module.exports = { DocumentManager, readPageSize };
+module.exports = { DocumentManager, readPageSize, readPdfInfo };
