@@ -52,6 +52,25 @@
     <tbody id="types"></tbody>
   </table>
 
+  <h2>Quick Reports</h2>
+  <p class="hint">
+    The Dakota app's Reports (Transaction Summary, MU Label), made by the Extensiv worker. The key is the worker's
+    <code>EXTENSIV_DESK_REPORT_SECRET</code> (this app's own, not the Dakota app's); it's stored encrypted with this computer's keychain and can't be shown again.
+  </p>
+  <div class="row">
+    <label for="reportKey">Reports key</label>
+    <div class="inline">
+      <input type="password" id="reportKey" autocomplete="off" spellcheck="false">
+      <button id="reportKeySave">Save key</button>
+      <button id="reportKeyClear" hidden>Remove</button>
+      <span id="reportKeyStatus" class="hint"></span>
+    </div>
+  </div>
+  <div class="row">
+    <label for="reportsUrl">Reports worker</label>
+    <input type="url" id="reportsUrl">
+  </div>
+
   <h2>Advanced</h2>
   <div class="row">
     <label for="startUrl">Start page</label>

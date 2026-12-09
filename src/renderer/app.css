@@ -70,6 +70,17 @@ body.panel { height: 100vh; display: flex; flex-direction: column; border-left: 
 .docs-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .scan-wait { padding: 32px 20px; text-align: center; color: var(--muted); }
 .scan-wait p { margin: 0 0 16px; }
+.reports-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.r-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-bottom: 1px solid var(--border); flex: none; }
+.r-group { display: flex; flex-direction: column; gap: 8px; }
+.r-row { display: flex; gap: 8px; }
+.r-row .r-field { flex: 1; }
+.r-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.r-field > span { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.r-check { display: flex; align-items: center; gap: 6px; }
+.r-actions { display: flex; align-items: center; gap: 10px; }
+.r-actions .status { margin: 0; }
+.status.busy { color: var(--warn); }
 .doc-list { list-style: none; margin: 0; padding: 4px; max-height: 32vh; overflow-y: auto; border-bottom: 1px solid var(--border); flex: none; }
 .doc-list:empty { display: none; }
 .doc { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
@@ -91,7 +102,7 @@ body.panel { height: 100vh; display: flex; flex-direction: column; border-left: 
 .status { margin: 0 10px 6px; font-size: 12px; color: var(--muted); }
 .status.printed { color: var(--ok); }
 .status.error { color: var(--err); }
-#preview { flex: 1; width: 100%; border: 0; border-top: 1px solid var(--border); background: var(--preview-bg); }
+#preview, #r-preview { flex: 1; width: 100%; border: 0; border-top: 1px solid var(--border); background: var(--preview-bg); }
 
 /* Collapsed strip */
 .rail { display: none; }
@@ -125,5 +136,8 @@ body.settings { padding: 16px 24px 40px; }
 .settings th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
 .settings td select, .settings td input[type=text] { width: 100%; }
 .settings .center { text-align: center; }
+.settings .inline { display: flex; align-items: center; gap: 8px; }
+.settings .inline input { flex: 1; }
+.settings input[type=password] { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; min-width: 0; }
 .settings .saved { color: var(--ok); font-size: 12px; margin-left: 8px; opacity: 0; transition: opacity .2s; }
 .settings .saved.show { opacity: 1; }

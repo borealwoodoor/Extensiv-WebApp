@@ -55,6 +55,19 @@ function render() {
   $('scannerUrl').value = settings.scannerUrl;
   $('scannerUrl').onchange = (e) => { if (/^https?:\/\//.test(e.target.value)) save({ scannerUrl: e.target.value.trim() }); };
 
+  $('reportsUrl').value = settings.reportsUrl;
+  $('reportsUrl').onchange = async (e) => {
+    await save({ reportsUrl: e.target.value.trim() });
+    e.target.value = settings.reportsUrl; // refused unless https (or a local worker)
+  };
+  $('reportKeySave').onclick = async () => {
+    const out = await window.desk.setReportKey($('reportKey').value);
+    $('reportKey').value = '';
+    renderReportKey(out.error);
+  };
+  $('reportKeyClear').onclick = async () => { await window.desk.clearReportKey(); renderReportKey(); };
+  renderReportKey();
+
   for (const key of ['letterPrinter', 'labelPrinter']) {
     const sel = printerSelect(settings[key], 'System default');
     sel.id = key;
@@ -89,8 +102,9 @@ function render() {
     const input = document.createElement('input');
     input.type = 'text';
     input.value = (t.urlPatterns || []).join(', ');
-    const fixed = key.startsWith('other') || key === 'attachment';
-    input.placeholder = key === 'attachment' ? '(PDFs you download)' : fixed ? '(fallback: matches by page size)' : '';
+    const fromReports = key === 'transactionSummary' || key === 'muLabel';
+    const fixed = key.startsWith('other') || key === 'attachment' || fromReports;
+    input.placeholder = key === 'attachment' ? '(PDFs you download)' : fromReports ? '(Quick Reports)' : fixed ? '(fallback: matches by page size)' : '';
     input.disabled = fixed;
     input.onchange = (e) => update({ urlPatterns: splitList(e.target.value) });
     patterns.append(input);
@@ -99,6 +113,14 @@ function render() {
     return tr;
   });
   $('types').replaceChildren(...rows);
+}
+
+async function renderReportKey(error) {
+  const set = await window.desk.reportKeyStatus();
+  $('reportKeyClear').hidden = !set;
+  $('reportKey').placeholder = set ? '•••••••• (saved; type to replace)' : 'Paste the key';
+  $('reportKeyStatus').textContent = error || (set ? 'Saved' : 'Not set');
+  $('reportKeyStatus').style.color = error ? 'var(--err)' : set ? 'var(--ok)' : '';
 }
 
 async function renderGpu() {

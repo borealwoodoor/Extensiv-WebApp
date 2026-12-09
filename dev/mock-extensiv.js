@@ -6,6 +6,10 @@
 //              the two ways Extensiv might do it: a blank tab that is pointed at
 //              the CDN once the document is ready, or window.open(cdnUrl) directly.
 // /cdn/*.pdf   generated PDFs: Letter for tickets/slips, 4x6 for labels/pallet IDs.
+// /api/report  stand-in for the reports worker (Quick Reports). Set Settings ›
+//              Quick Reports › Reports worker to http://localhost:4810 and the
+//              key to "mock-report-key-0123456789abcdef0123". It also tries to load a remote image and
+//              run a script, which the app must block.
 const http = require('http');
 
 const PORT = 4810;
@@ -112,6 +116,31 @@ http.createServer((req, res) => {
     res.end(body);
     return;
   }
+  if (url.pathname === '/api/report') {
+    if (req.headers.authorization !== 'Bearer mock-report-key-0123456789abcdef0123') {
+      res.writeHead(401, { 'Content-Type': 'application/json' }).end('{"error":"Unauthorized"}');
+      return;
+    }
+    const q = url.searchParams;
+    const isLabel = q.get('report') === 'mu-label';
+    if (!isLabel && q.get('number') === '404') {
+      res.writeHead(404, { 'Content-Type': 'application/json' }).end('{"error":"Extensiv has no transaction 404."}');
+      return;
+    }
+    const count = isLabel ? Math.max(1, Number(q.get('to') || q.get('from')) - Number(q.get('from')) + 1) : 0;
+    const size = isLabel ? (q.get('portrait') === '1' ? '4in 6in' : '6in 4in') : 'letter portrait';
+    const sheets = isLabel
+      ? Array.from({ length: Math.min(count, 20) }, (_, i) => `<section style="page-break-after:always"><h1>MU ${Number(q.get('from')) + i}</h1><p>serials: ${q.get('serials') === '1'}</p></section>`).join('')
+      : `<h1>Transaction Summary ${q.get('number')}</h1><p>billing: ${q.get('billing') !== '0'}</p>`;
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...(isLabel ? { 'X-Labels': String(count) } : {}) });
+    res.end(`<!doctype html><html><head><title>Mock report</title><style>@page { size: ${size}; margin: 0.25in; } body { font: 14pt sans-serif; }</style></head><body>
+${sheets}
+<img src="http://localhost:${PORT}/tracker.png" alt="">
+<p id="js">scripts are off</p><script>document.getElementById('js').textContent = 'SCRIPT RAN (should not)';</script>
+</body></html>`);
+    return;
+  }
+  if (url.pathname === '/tracker.png') console.log('[mock] report page loaded a remote image (should be blocked)');
   const pages = { '/': OUTER, '/smartui/': WMS, '/help': '<!DOCTYPE html><title>Help</title><h1>A normal page</h1>' };
   if (pages[url.pathname]) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

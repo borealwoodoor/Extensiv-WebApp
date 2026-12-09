@@ -4,13 +4,19 @@ let settings = null;
 let printers = [];
 let selectedId = null;
 let scannerReady = false;
+let reportKeySet = false;
+let reportDocId = null; // the last report made here, shown in the Quick Reports tab
+let reportBusy = false;
 
 const STATUS_TEXT = { new: 'Not printed', printing: 'Printing…', printed: 'Printed', error: 'Print failed' };
 
 async function init() {
-  [docs, settings, printers, scannerReady] = await Promise.all([
+  [docs, settings, printers, scannerReady, reportKeySet] = await Promise.all([
     window.desk.listDocs(), window.desk.getSettings(), window.desk.listPrinters(), window.desk.scannerReady(),
+    window.desk.reportKeyStatus(),
   ]);
+  window.desk.onReportKeyChanged((set) => { reportKeySet = set; render(); });
+  initReports();
   window.desk.onScannerReady((ready) => { scannerReady = ready; render(); });
   $('open-wms').onclick = () => window.desk.openWms();
   if (docs.length) selectedId = docs[0].id;
@@ -27,8 +33,10 @@ async function init() {
   $('close').onclick = () => window.desk.togglePanel();
   $('rail-docs').onclick = () => window.desk.setTab('docs');
   $('rail-scan').onclick = () => window.desk.setTab('scan');
+  $('rail-reports').onclick = () => window.desk.setTab('reports');
   $('tab-docs').onclick = () => window.desk.setTab('docs');
   $('tab-scan').onclick = () => window.desk.setTab('scan');
+  $('tab-reports').onclick = () => window.desk.setTab('reports');
   $('scan-reload').onclick = () => window.desk.reloadScanner();
   $('settings').onclick = () => window.desk.openSettings();
   $('print').onclick = () => {
@@ -52,9 +60,13 @@ function render() {
   // Tabs. The SmartScan page itself is a separate view the app lays over the
   // area below this header; here we only hide the documents pane.
   const scan = settings.panelTab === 'scan';
-  $('tab-docs').setAttribute('aria-selected', String(!scan));
+  const reportsTab = settings.panelTab === 'reports';
+  $('tab-docs').setAttribute('aria-selected', String(!scan && !reportsTab));
   $('tab-scan').setAttribute('aria-selected', String(scan));
-  $('docs-pane').hidden = scan;
+  $('tab-reports').setAttribute('aria-selected', String(reportsTab));
+  $('docs-pane').hidden = scan || reportsTab;
+  $('reports-pane').hidden = !reportsTab;
+  renderReports();
   $('scan-wait').hidden = !scan || scannerReady;
   $('scan-reload').hidden = !scan || !scannerReady;
 
@@ -92,6 +104,75 @@ function render() {
   if ($('preview').dataset.src !== src) {
     $('preview').src = src;
     $('preview').dataset.src = src;
+  }
+}
+
+// ------------------------------------------------------------ Quick Reports
+
+function initReports() {
+  $('r-open-settings').onclick = () => window.desk.openSettings();
+  $('r-report').onchange = () => renderReports();
+  $('r-form').onsubmit = async (e) => {
+    e.preventDefault();
+    if (reportBusy) return;
+    const report = $('r-report').value;
+    const params = report === 'view-transaction'
+      ? { report, number: $('r-number').value.trim(), billing: $('r-nobilling').checked ? '0' : '' }
+      : { report, from: $('r-from').value.trim(), to: $('r-to').value.trim(),
+          serials: $('r-serials').checked ? '1' : '', portrait: $('r-portrait').checked ? '1' : '' };
+    reportBusy = true;
+    setReportStatus('Making the report…', 'busy');
+    renderReports();
+    const out = await window.desk.runReport(params);
+    reportBusy = false;
+    if (out.error) {
+      setReportStatus(out.error, 'error');
+    } else {
+      reportDocId = out.id;
+      setReportStatus(out.labels ? `${out.labels} label${out.labels === 1 ? '' : 's'}. Also in Documents.` : 'Done. Also in Documents.', 'printed');
+    }
+    renderReports();
+  };
+  $('r-print').onclick = () => {
+    const value = $('r-printer').value;
+    window.desk.print(reportDocId, value === '__auto__' ? undefined : value);
+  };
+}
+
+function setReportStatus(text, kind) {
+  $('r-status').textContent = text;
+  $('r-status').className = `status ${kind || ''}`;
+}
+
+function renderReports() {
+  const mu = $('r-report').value === 'mu-label';
+  $('r-vt').hidden = mu;
+  $('r-mu').hidden = !mu;
+  $('r-setup').hidden = reportKeySet;
+  $('r-form').hidden = !reportKeySet;
+  $('r-run').disabled = reportBusy;
+  $('r-run').textContent = reportBusy ? 'Generating…' : 'Generate';
+
+  const doc = reportKeySet && docs.find((d) => d.id === reportDocId);
+  $('r-result').hidden = !doc;
+  if (!doc) return;
+  const prev = $('r-printer').dataset.docId === doc.id ? $('r-printer').value : '__auto__';
+  $('r-printer').replaceChildren(
+    option('__auto__', `${doc.printer || 'System default'} (default)`, prev === '__auto__'),
+    ...printers.map((p) => option(p.name, p.displayName, prev === p.name)),
+  );
+  $('r-printer').dataset.docId = doc.id;
+  $('r-print').disabled = doc.status === 'printing';
+  $('r-print').textContent = doc.status === 'printed' ? 'Print again' : 'Print';
+  const status = $('r-print-status');
+  status.className = `status ${doc.status}`;
+  status.textContent = doc.status === 'printed' ? `${doc.typeLabel} printed to ${doc.printedTo}`
+    : doc.status === 'error' ? `Print failed: ${doc.error}`
+    : `${doc.typeLabel}: ${STATUS_TEXT[doc.status]}`;
+  const src = `${doc.fileUrl}#toolbar=0&navpanes=0&view=Fit`;
+  if ($('r-preview').dataset.src !== src) {
+    $('r-preview').src = src;
+    $('r-preview').dataset.src = src;
   }
 }
 

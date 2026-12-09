@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { Settings } = require('./settings');
 const { DocumentManager } = require('./documents');
+const reports = require('./reports');
 
 const ROOT = path.join(__dirname, '..');
 const PARTITION = 'persist:extensiv';
@@ -48,7 +49,23 @@ try {
   if (saved.hardwareAcceleration === false) app.disableHardwareAcceleration();
 } catch { /* first run: keep it on */ }
 
-if (!app.requestSingleInstanceLock()) app.quit();
+// `electron . --set-report-key < file`: store the Quick Reports key from
+// stdin (keychain-encrypted, as Settings does) and exit, so it can be copied
+// from another project's env without anyone seeing it.
+if (args.includes('--set-report-key')) {
+  const chunks = [];
+  process.stdin.on('data', (c) => chunks.push(c));
+  process.stdin.on('end', () => app.whenReady().then(() => {
+    try {
+      reports.setKey(Buffer.concat(chunks).toString('utf8'));
+      console.log('Quick Reports key saved.');
+      app.exit(0);
+    } catch (err) {
+      console.error(`Quick Reports key not saved: ${err.message}`);
+      app.exit(1);
+    }
+  }));
+} else if (!app.requestSingleInstanceLock()) app.quit();
 
 let settings;
 let docs;
@@ -74,6 +91,7 @@ const readInjectCss = (name) => fs.readFileSync(path.join(ROOT, 'inject', name),
 // ------------------------------------------------------------------ startup
 
 app.whenReady().then(() => {
+  if (args.includes('--set-report-key')) return;
   settings = new Settings();
   if (argDebugDocs) settings.data.debugDocs = true; // this run only
 
@@ -232,8 +250,9 @@ function setPanelOpen(open) {
   layout();
 }
 
+const PANEL_TABS = ['docs', 'scan', 'reports'];
 function setPanelTab(tab) {
-  settings.set('panelTab', tab === 'scan' ? 'scan' : 'docs');
+  settings.set('panelTab', PANEL_TABS.includes(tab) ? tab : 'docs');
   if (!settings.get('panelOpen')) settings.set('panelOpen', true);
   layout();
 }
@@ -352,7 +371,10 @@ ipcMain.handle('printers:list', async () => {
 });
 ipcMain.handle('settings:get', () => settings.get());
 ipcMain.handle('settings:patch', (_e, partial) => {
-  const allowed = ['startUrl', 'scannerUrl', 'letterPrinter', 'labelPrinter', 'darkMode', 'anchorGrids',
+  if ('reportsUrl' in partial && !/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(String(partial.reportsUrl))) {
+    delete partial.reportsUrl; // https only (plain http just for a local worker): the key goes with every request
+  }
+  const allowed = ['startUrl', 'scannerUrl', 'reportsUrl', 'letterPrinter', 'labelPrinter', 'darkMode', 'anchorGrids',
     'panelWidth', 'debugDocs', 'docTypes', 'zoom', 'hardwareAcceleration'];
   const clean = Object.fromEntries(Object.entries(partial).filter(([k]) => allowed.includes(k)));
   settings.patch(clean);
@@ -373,6 +395,33 @@ ipcMain.handle('scanner:reload', () => {
   scannerView.webContents.loadURL(settings.get('scannerUrl'));
 });
 ipcMain.handle('settings:open', () => openSettings());
+
+// Quick Reports. The key can be set or cleared, only from the Settings
+// window, and never read back by any page.
+ipcMain.handle('reports:key-status', () => reports.hasKey());
+ipcMain.handle('reports:set-key', (e, value) => {
+  if (e.sender !== settingsWin?.webContents) return { error: 'Not allowed.' };
+  try { reports.setKey(value); } catch (err) { return { error: err.message }; }
+  sendToPanels('reports:key-changed', true);
+  return { ok: true };
+});
+ipcMain.handle('reports:clear-key', (e) => {
+  if (e.sender !== settingsWin?.webContents) return { error: 'Not allowed.' };
+  reports.clearKey();
+  sendToPanels('reports:key-changed', false);
+  return { ok: true };
+});
+ipcMain.handle('reports:run', async (_e, params) => {
+  try {
+    const made = await reports.makeReport(settings.get('reportsUrl'), params);
+    const doc = await docs.addPdf(made.pdf, {
+      url: `report:${params.report}`, fileName: made.fileName, forceType: made.docType,
+    });
+    return { id: doc.id, labels: made.labels };
+  } catch (err) {
+    return { error: err.message || String(err) };
+  }
+});
 
 // ------------------------------------------------------------ userscripts
 
@@ -465,8 +514,9 @@ function buildMenu() {
         { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => wc().reload() },
         { type: 'separator' },
         { label: 'Side Panel', type: 'checkbox', checked: settings.get('panelOpen'), accelerator: 'CmdOrCtrl+\\', click: () => setPanelOpen(!settings.get('panelOpen')) },
-        { label: 'Documents', type: 'radio', checked: settings.get('panelTab') !== 'scan', accelerator: 'CmdOrCtrl+1', click: () => setPanelTab('docs') },
+        { label: 'Documents', type: 'radio', checked: !['scan', 'reports'].includes(settings.get('panelTab')), accelerator: 'CmdOrCtrl+1', click: () => setPanelTab('docs') },
         { label: 'SmartScan', type: 'radio', checked: settings.get('panelTab') === 'scan', accelerator: 'CmdOrCtrl+2', click: () => setPanelTab('scan') },
+        { label: 'Quick Reports', type: 'radio', checked: settings.get('panelTab') === 'reports', accelerator: 'CmdOrCtrl+3', click: () => setPanelTab('reports') },
         { label: 'Dark Mode', type: 'checkbox', checked: settings.get('darkMode'), accelerator: 'CmdOrCtrl+Shift+D', click: (item) => settings.set('darkMode', item.checked) },
         { label: 'Anchor Grids to Window Bottom', type: 'checkbox', checked: settings.get('anchorGrids'), click: (item) => settings.set('anchorGrids', item.checked) },
         { type: 'separator' },
