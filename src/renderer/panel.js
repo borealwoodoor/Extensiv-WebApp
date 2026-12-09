@@ -68,7 +68,9 @@ function render() {
   $('reports-pane').hidden = !reportsTab;
   renderReports();
   $('scan-wait').hidden = !scan || scannerReady;
-  $('scan-reload').hidden = !scan || !scannerReady;
+  // Kept in the layout (just invisible) on the other tabs, so the tab bar
+  // doesn't reflow when you switch tabs.
+  $('scan-reload').classList.toggle('invisible', !scan || !scannerReady);
 
   const list = $('list');
   list.replaceChildren(...docs.map(renderItem));

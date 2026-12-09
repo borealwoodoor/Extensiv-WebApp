@@ -63,6 +63,41 @@
     display: none;
 }
 
+/* Fill the column instead of floating in it. Extensiv pads it 30px on every
+   side, adds a 10px right margin and a 19px scrollbar gutter, and spaces the
+   section cards 20px apart. */
+.new-layout-grid-filter-wrapper.expandFilter > .new-layout-filter-wrapper {
+    padding: 8px 0 0 8px !important;
+}
+.new-layout-grid-filter-wrapper.expandFilter > .new-layout-filter-wrapper > [class*="-search-filter"] {
+    margin: 0 !important;
+}
+/* Room on the right of the Save View / Clear row for the collapse arrow,
+   which sits in the column's top-right corner. */
+.new-layout-filter-wrapper > [class*="-search-filter"] > .wms-toolbar {
+    padding-right: 30px;
+}
+.new-layout-filter-wrapper .warehouse-form-boxes-wrapper {
+    scrollbar-width: thin;
+}
+.new-layout-filter-wrapper .warehouse-form-boxes {
+    width: 100% !important;
+}
+.new-layout-filter-wrapper .wms-collapsible-div {
+    margin-bottom: 8px !important;
+}
+.new-layout-filter-wrapper .wms-collapsible-content {
+    padding: 10px 12px !important;
+}
+/* The results grid beside it: 30px left/right/bottom margins down to 8px,
+   so column and grid sit evenly side by side. */
+.new-layout-grid-filter-wrapper > .new-layout-grid-wrapper {
+    margin-bottom: 8px !important;
+}
+.new-layout-grid-filter-wrapper > .new-layout-grid-wrapper > .wms-search-grid-data {
+    margin: 0 8px !important;
+}
+
 /* ---- Top bar (app.extensiv.com header) ---------------------------------- */
 
 /* Our logo on the home button instead of Extensiv's. The bar is always dark,
