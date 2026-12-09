@@ -7,14 +7,93 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body class="panel">
+  <!-- Shown when the panel is collapsed: a strip on the right edge. -->
+  <div class="rail">
+    <button id="rail-docs" class="rail-btn" title="Show documents (Ctrl/Cmd+1)">
+      <span id="rail-count" class="rail-count" hidden></span>
+      <span class="rail-label">Documents</span>
+    </button>
+    <button id="rail-scan" class="rail-btn" title="Show SmartScan (Ctrl/Cmd+2)">
+      <span class="rail-label">SmartScan</span>
+    </button>
+    <button id="rail-reports" class="rail-btn" title="Show Quick Reports (Ctrl/Cmd+3)">
+      <span class="rail-label">Quick Reports</span>
+    </button>
+  </div>
+
   <header class="bar">
-    <h1>Documents</h1>
+    <nav class="tabs" role="tablist" aria-label="Side panel">
+      <button id="tab-docs" class="tab" role="tab">Documents <span id="tab-count" class="tab-count" hidden></span></button>
+      <button id="tab-scan" class="tab" role="tab">SmartScan</button>
+      <button id="tab-reports" class="tab" role="tab">Quick Reports</button>
+    </nav>
     <div class="bar-actions">
+      <button id="scan-reload" class="icon" title="Reload SmartScan" hidden>↻</button>
       <button id="settings" class="icon" title="Settings">⚙</button>
-      <button id="close" class="icon" title="Hide panel (Ctrl/Cmd+\)">✕</button>
+      <button id="close" class="icon" title="Collapse panel (Ctrl/Cmd+\)">⟩</button>
     </div>
   </header>
 
+  <section id="scan-wait" class="scan-wait" hidden>
+    <p>SmartScan signs in through 3PL Warehouse Manager. Open it once and SmartScan will load here.</p>
+    <button id="open-wms" class="primary">Open 3PL Warehouse Manager</button>
+  </section>
+
+  <main id="reports-pane" class="reports-pane" hidden>
+    <section id="r-setup" class="scan-wait" hidden>
+      <p>Quick Reports needs the reports key (the worker's <code>EXTENSIV_DESK_REPORT_SECRET</code>).</p>
+      <button id="r-open-settings" class="primary">Add it in Settings</button>
+    </section>
+
+    <form id="r-form" class="r-form" autocomplete="off">
+      <label class="r-field">
+        <span>Report</span>
+        <select id="r-report">
+          <option value="view-transaction">Transaction Summary</option>
+          <option value="mu-label">MU Label (4×6)</option>
+        </select>
+      </label>
+
+      <div id="r-vt" class="r-group">
+        <label class="r-field">
+          <span>Transaction #</span>
+          <input type="text" id="r-number" inputmode="numeric" pattern="\d{1,12}" placeholder="e.g. 101254">
+        </label>
+        <label class="r-check"><input type="checkbox" id="r-nobilling"> Exclude billing info</label>
+      </div>
+
+      <div id="r-mu" class="r-group" hidden>
+        <div class="r-row">
+          <label class="r-field">
+            <span>MU label #</span>
+            <input type="text" id="r-from" inputmode="numeric" pattern="\d{1,20}" placeholder="e.g. 104839">
+          </label>
+          <label class="r-field">
+            <span>To (optional)</span>
+            <input type="text" id="r-to" inputmode="numeric" pattern="\d{1,20}" placeholder="for a range">
+          </label>
+        </div>
+        <label class="r-check"><input type="checkbox" id="r-serials"> Serial numbers</label>
+        <label class="r-check"><input type="checkbox" id="r-portrait"> Portrait</label>
+      </div>
+
+      <div class="r-actions">
+        <button id="r-run" type="submit" class="primary">Generate</button>
+        <span id="r-status" class="status" role="status"></span>
+      </div>
+    </form>
+
+    <section id="r-result" class="detail" hidden>
+      <div class="detail-bar">
+        <select id="r-printer" title="Printer"></select>
+        <button id="r-print" class="primary">Print</button>
+      </div>
+      <p id="r-print-status" class="status"></p>
+      <iframe id="r-preview" title="Report preview"></iframe>
+    </section>
+  </main>
+
+  <main id="docs-pane" class="docs-pane">
   <ul id="list" class="doc-list" aria-label="Recent documents"></ul>
   <p id="empty" class="empty">Documents Extensiv opens in a new tab show up here: pick tickets, receipt tickets, packing slips, shipping labels and pallet IDs.</p>
 
@@ -28,6 +107,7 @@
     <p id="status" class="status"></p>
     <iframe id="preview" title="Document preview"></iframe>
   </section>
+  </main>
 
   <script src="panel.js"></script>
 </body>

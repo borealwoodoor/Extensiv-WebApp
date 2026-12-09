@@ -10,8 +10,10 @@ async function init() {
   window.desk.onSettingsChanged((s) => {
     settings = s;
     $('darkMode').checked = s.darkMode;
+    document.documentElement.dataset.theme = s.darkMode ? 'dark' : 'light';
     $('anchorGrids').checked = s.anchorGrids;
     $('debugDocs').checked = s.debugDocs;
+    $('zoom').value = String(s.zoom);
   });
 }
 
@@ -32,16 +34,39 @@ function printerSelect(value, emptyLabel) {
 }
 
 function render() {
+  document.documentElement.dataset.theme = settings.darkMode ? 'dark' : 'light';
   for (const key of ['darkMode', 'anchorGrids', 'debugDocs']) {
     $(key).checked = settings[key];
     $(key).onchange = (e) => save({ [key]: e.target.checked });
   }
+  const ZOOMS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
+  $('zoom').replaceChildren(...ZOOMS.map((z) => option(String(z), `${z}%`, z === settings.zoom)));
+  $('zoom').onchange = (e) => save({ zoom: Number(e.target.value) });
+
+  $('hardwareAcceleration').checked = settings.hardwareAcceleration;
+  $('hardwareAcceleration').onchange = async (e) => { await save({ hardwareAcceleration: e.target.checked }); renderGpu(); };
+  $('relaunch').onclick = () => window.desk.relaunch();
+  renderGpu();
+
   $('panelWidth').value = settings.panelWidth;
   $('panelWidth').onchange = (e) => save({ panelWidth: Math.max(280, Math.min(900, Number(e.target.value) || 440)) });
   $('startUrl').value = settings.startUrl;
   $('startUrl').onchange = (e) => { if (/^https?:\/\//.test(e.target.value)) save({ startUrl: e.target.value.trim() }); };
-  $('documentHosts').value = settings.documentHosts.join(', ');
-  $('documentHosts').onchange = (e) => save({ documentHosts: splitList(e.target.value) });
+  $('scannerUrl').value = settings.scannerUrl;
+  $('scannerUrl').onchange = (e) => { if (/^https?:\/\//.test(e.target.value)) save({ scannerUrl: e.target.value.trim() }); };
+
+  $('reportsUrl').value = settings.reportsUrl;
+  $('reportsUrl').onchange = async (e) => {
+    await save({ reportsUrl: e.target.value.trim() });
+    e.target.value = settings.reportsUrl; // refused unless https (or a local worker)
+  };
+  $('reportKeySave').onclick = async () => {
+    const out = await window.desk.setReportKey($('reportKey').value);
+    $('reportKey').value = '';
+    renderReportKey(out.error);
+  };
+  $('reportKeyClear').onclick = async () => { await window.desk.clearReportKey(); renderReportKey(); };
+  renderReportKey();
 
   for (const key of ['letterPrinter', 'labelPrinter']) {
     const sel = printerSelect(settings[key], 'System default');
@@ -77,8 +102,10 @@ function render() {
     const input = document.createElement('input');
     input.type = 'text';
     input.value = (t.urlPatterns || []).join(', ');
-    input.placeholder = key.startsWith('other') ? '(fallback: matches by page size)' : '';
-    input.disabled = key.startsWith('other');
+    const fromReports = key === 'transactionSummary' || key === 'muLabel';
+    const fixed = key.startsWith('other') || key === 'attachment' || fromReports;
+    input.placeholder = key === 'attachment' ? '(PDFs you download)' : fromReports ? '(Quick Reports)' : fixed ? '(fallback: matches by page size)' : '';
+    input.disabled = fixed;
     input.onchange = (e) => update({ urlPatterns: splitList(e.target.value) });
     patterns.append(input);
 
@@ -86,6 +113,23 @@ function render() {
     return tr;
   });
   $('types').replaceChildren(...rows);
+}
+
+async function renderReportKey(error) {
+  const set = await window.desk.reportKeyStatus();
+  $('reportKeyClear').hidden = !set;
+  $('reportKey').placeholder = set ? '•••••••• (saved; type to replace)' : 'Paste the key';
+  $('reportKeyStatus').textContent = error || (set ? 'Saved' : 'Not set');
+  $('reportKeyStatus').style.color = error ? 'var(--err)' : set ? 'var(--ok)' : '';
+}
+
+async function renderGpu() {
+  const { enabled, active } = await window.desk.gpuStatus();
+  const pending = enabled !== active;
+  $('gpu-status').textContent = pending
+    ? `Takes effect after a restart (currently ${active ? 'on' : 'off'}).`
+    : `Currently ${active ? 'on: the GPU draws the app' : 'off: software rendering'}.`;
+  $('relaunch').hidden = !pending;
 }
 
 function cell(text) {

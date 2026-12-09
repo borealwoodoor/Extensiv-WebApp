@@ -12,14 +12,18 @@ if (init && init.isExtensiv) {
   // <style> that isn't in the document yet.
   const setDark = (on) => { dark.media = on ? 'all' : 'not all'; };
   setDark(init.darkMode);
+  const styles = [dense, dark];
+  // The outer app.extensiv.com page is ~1px taller than the window on every
+  // screen, so macOS draws a scrollbar that steals 18px. Hide the bar on the
+  // top frame only; wheel/trackpad scrolling still works if ever needed.
+  if (window === window.top) styles.push(makeStyle('extdesk-shell', 'html { scrollbar-width: none !important; }'));
   whenRoot(() => {
     // Appended to <html> (not <head>) so it lands after the page's own CSS
     // and survives frameworks that rebuild <head>.
-    document.documentElement.append(dense, dark);
+    document.documentElement.append(...styles);
     // Re-attach if something removes them.
     new MutationObserver(() => {
-      if (!dense.isConnected) document.documentElement.append(dense);
-      if (!dark.isConnected) document.documentElement.append(dark);
+      for (const el of styles) if (!el.isConnected) document.documentElement.append(el);
     }).observe(document.documentElement, { childList: true });
   });
 
@@ -45,7 +49,7 @@ if (init && init.isExtensiv) {
   let queued = false;
 
   function scheduleFit() {
-    if (!anchor || queued) return;
+    if (!anchor || queued || resizing) return;
     queued = true;
     requestAnimationFrame(() => { queued = false; fitGrids(); });
   }
@@ -67,11 +71,74 @@ if (init && init.isExtensiv) {
     if (changed) { fitting = true; window.dispatchEvent(new Event('resize')); fitting = false; }
   }
 
+  // While the window is being resized, Extensiv already re-lays out its grids
+  // on every frame. Fitting (and the extra resize it fires) on top of that
+  // doubled the work and made resizing choppy, so wait until it settles.
+  const RESIZE_SETTLE_MS = 150;
   let fitting = false;
-  window.addEventListener('resize', () => { if (!fitting) scheduleFit(); });
+  let resizing = false;
+  let resizeTimer;
+  window.addEventListener('resize', () => {
+    if (fitting) return;
+    resizing = true;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { resizing = false; scheduleFit(); }, RESIZE_SETTLE_MS);
+  });
   window.addEventListener('DOMContentLoaded', () => {
     new MutationObserver(scheduleFit).observe(document.body, { childList: true, subtree: true });
     scheduleFit();
+  });
+
+  // ------------------------------------------- resizable search-filter column
+  // Drag the right edge of the filter column to resize it; double-click the
+  // edge to reset. The width is remembered (per Extensiv origin).
+  const FILTER_KEY = 'extdesk.filterWidth';
+  const FILTER_DEFAULT = 425;
+  const FILTER_MIN = 300;
+  const setFilterWidth = (px) => document.documentElement.style.setProperty('--extdesk-filter-width', `${px}px`);
+  const savedFilter = Number(localStorage.getItem(FILTER_KEY));
+  whenRoot(() => { if (savedFilter) setFilterWidth(savedFilter); });
+
+  function addFilterResizers() {
+    for (const col of document.querySelectorAll('.new-layout-grid-filter-wrapper > .new-layout-filter-wrapper')) {
+      if (col.querySelector(':scope > .extdesk-filter-resizer')) continue;
+      const handle = document.createElement('div');
+      handle.className = 'extdesk-filter-resizer';
+      handle.title = 'Drag to resize filters (double-click to reset)';
+      handle.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        handle.setPointerCapture(e.pointerId);
+        handle.classList.add('dragging');
+        const left = col.getBoundingClientRect().left;
+        const max = Math.max(FILTER_MIN, window.innerWidth - 400); // leave room for the grid
+        const move = (ev) => setFilterWidth(Math.round(Math.min(max, Math.max(FILTER_MIN, ev.clientX - left))));
+        const up = () => {
+          handle.classList.remove('dragging');
+          handle.removeEventListener('pointermove', move);
+          localStorage.setItem(FILTER_KEY, String(Math.round(col.getBoundingClientRect().width)));
+          window.dispatchEvent(new Event('resize')); // grid re-measures
+        };
+        handle.addEventListener('pointermove', move);
+        handle.addEventListener('pointerup', up, { once: true });
+        handle.addEventListener('pointercancel', up, { once: true });
+      });
+      handle.addEventListener('dblclick', () => {
+        setFilterWidth(FILTER_DEFAULT);
+        localStorage.removeItem(FILTER_KEY);
+        window.dispatchEvent(new Event('resize'));
+      });
+      col.append(handle);
+    }
+  }
+  let resizerQueued = false;
+  const scheduleResizers = () => {
+    if (resizerQueued) return;
+    resizerQueued = true;
+    requestAnimationFrame(() => { resizerQueued = false; addFilterResizers(); });
+  };
+  window.addEventListener('DOMContentLoaded', () => {
+    new MutationObserver(scheduleResizers).observe(document.body, { childList: true, subtree: true });
+    scheduleResizers();
   });
 
   // --------------------------------------------------------- userscripts

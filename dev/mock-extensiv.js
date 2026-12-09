@@ -6,6 +6,10 @@
 //              the two ways Extensiv might do it: a blank tab that is pointed at
 //              the CDN once the document is ready, or window.open(cdnUrl) directly.
 // /cdn/*.pdf   generated PDFs: Letter for tickets/slips, 4x6 for labels/pallet IDs.
+// /api/report  stand-in for the reports worker (Quick Reports). Set Settings ›
+//              Quick Reports › Reports worker to http://localhost:4810 and the
+//              key to "mock-report-key-0123456789abcdef0123". It also tries to load a remote image and
+//              run a script, which the app must block.
 const http = require('http');
 
 const PORT = 4810;
@@ -18,6 +22,7 @@ function makePdf(title, widthPt, heightPt) {
     `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${widthPt} ${heightPt}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>`,
     `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Title (${title.replace(/ #\d+$/, '')}) /Producer (Mock Extensiv) >>`,
   ];
   let out = '%PDF-1.4\n';
   const offsets = [];
@@ -28,7 +33,7 @@ function makePdf(title, widthPt, heightPt) {
   const xref = out.length;
   out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
   for (const o of offsets) out += `${String(o).padStart(10, '0')} 00000 n \n`;
-  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, 'latin1');
 }
 
@@ -46,16 +51,26 @@ button{padding:6px 10px}.primary_color{background:#0f8a8a;color:#fff;border:0;bo
 table{border-collapse:collapse;width:100%}td{border-bottom:1px solid #eee;padding:4px 8px}</style></head>
 <body>
 <div class="toolbar">
-  <button class="primary_color" id="pick">Create pick ticket (blank tab, then CDN)</button>
+  <button class="primary_color" id="blobpick">Pick ticket (blob, like real Extensiv)</button>
+  <button class="primary_color" id="bloblabel">Shipping label 4x6 (blob)</button>
+  <button class="primary_color" id="pick">Pick ticket (blank tab, then CDN)</button>
   <button class="primary_color" id="receipt">Receipt ticket (direct)</button>
   <button class="primary_color" id="pack">Packing slip (direct)</button>
   <button class="primary_color" id="label">Shipping label 4x6</button>
   <button class="primary_color" id="pallet">Pallet ID 4x6</button>
+  <a href="/attach/Customer_PO_778.pdf">Download attachment (PDF)</a>
+  <a href="/attach/notes.txt" id="txt">Download attachment (txt)</a>
   <button id="help">Open a normal page</button>
 </div>
+<div class="new-layout-grid-filter-wrapper expandFilter" style="display:flex">
+<div class="new-layout-filter-wrapper" style="position:relative;padding:30px;width:425px;background:#f2f3f4">
+  <div class="find-receipt-search-filter" style="display:inline-flex"><div class="wms-collapsible-div" style="border:1px solid #ccc;padding:15px;width:100%">Filters <select style="width:100%"><option>Unspecified</option></select></div></div>
+</div>
+<div style="flex:1">
 <div class="wms-virtual-grid-holder"><div class="wms-grid-area-wrapper" id="grid"><table>
 ${Array.from({ length: 80 }, (_, i) => `<tr><td>Order ${1000 + i}</td><td>Customer ${i % 7}</td><td>Allocated</td></tr>`).join('')}
 </table></div></div>
+</div></div>
 <script>
 let n = 100;
 const later = (fn) => setTimeout(fn, 1200);
@@ -68,6 +83,15 @@ document.getElementById('receipt').onclick = () => later(() => window.open('/cdn
 document.getElementById('pack').onclick = () => later(() => window.open('/cdn/PackingSlip_' + (n++) + '.pdf'));
 document.getElementById('label').onclick = () => later(() => window.open('/cdn/ShippingLabel_' + (n++) + '.pdf'));
 document.getElementById('pallet').onclick = () => later(() => window.open('/cdn/PalletId_' + (n++) + '.pdf'));
+// Real Extensiv: the PDF is built in the WMS frame and opened as a blob: URL.
+async function openBlob(kind) {
+  const res = await fetch('/cdn/' + kind + '_' + (n++) + '.pdf');
+  const url = URL.createObjectURL(await res.blob());
+  window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+document.getElementById('blobpick').onclick = () => openBlob('PickTicket');
+document.getElementById('bloblabel').onclick = () => openBlob('ShippingLabel');
 document.getElementById('help').onclick = () => window.open('/help');
 </script></body></html>`;
 
@@ -81,6 +105,42 @@ http.createServer((req, res) => {
     res.end(pdf);
     return;
   }
+  const att = url.pathname.match(/^\/attach\/(.+)$/);
+  if (att) {
+    const isPdf = att[1].endsWith('.pdf');
+    const body = isPdf ? makePdf('Customer PO', 612, 792) : Buffer.from('just notes');
+    res.writeHead(200, {
+      'Content-Type': isPdf ? 'application/pdf' : 'text/plain',
+      'Content-Disposition': `attachment; filename="${att[1]}"`,
+    });
+    res.end(body);
+    return;
+  }
+  if (url.pathname === '/api/report') {
+    if (req.headers.authorization !== 'Bearer mock-report-key-0123456789abcdef0123') {
+      res.writeHead(401, { 'Content-Type': 'application/json' }).end('{"error":"Unauthorized"}');
+      return;
+    }
+    const q = url.searchParams;
+    const isLabel = q.get('report') === 'mu-label';
+    if (!isLabel && q.get('number') === '404') {
+      res.writeHead(404, { 'Content-Type': 'application/json' }).end('{"error":"Extensiv has no transaction 404."}');
+      return;
+    }
+    const count = isLabel ? Math.max(1, Number(q.get('to') || q.get('from')) - Number(q.get('from')) + 1) : 0;
+    const size = isLabel ? (q.get('portrait') === '1' ? '4in 6in' : '6in 4in') : 'letter portrait';
+    const sheets = isLabel
+      ? Array.from({ length: Math.min(count, 20) }, (_, i) => `<section style="page-break-after:always"><h1>MU ${Number(q.get('from')) + i}</h1><p>serials: ${q.get('serials') === '1'}</p></section>`).join('')
+      : `<h1>Transaction Summary ${q.get('number')}</h1><p>billing: ${q.get('billing') !== '0'}</p>`;
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...(isLabel ? { 'X-Labels': String(count) } : {}) });
+    res.end(`<!doctype html><html><head><title>Mock report</title><style>@page { size: ${size}; margin: 0.25in; } body { font: 14pt sans-serif; }</style></head><body>
+${sheets}
+<img src="http://localhost:${PORT}/tracker.png" alt="">
+<p id="js">scripts are off</p><script>document.getElementById('js').textContent = 'SCRIPT RAN (should not)';</script>
+</body></html>`);
+    return;
+  }
+  if (url.pathname === '/tracker.png') console.log('[mock] report page loaded a remote image (should be blocked)');
   const pages = { '/': OUTER, '/smartui/': WMS, '/help': '<!DOCTYPE html><title>Help</title><h1>A normal page</h1>' };
   if (pages[url.pathname]) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

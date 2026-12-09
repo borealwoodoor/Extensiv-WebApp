@@ -1,4 +1,4 @@
-# Extensiv Desk
+# DW Extensiv Integration
 
 A dedicated desktop app (Electron) for Extensiv. It loads the live site, keeps
 everything in one window, and adds:
@@ -13,6 +13,21 @@ everything in one window, and adds:
   Stylus styles, applied in every frame including the WMS iframe.
 - **Anchored grids**: order/receipt grids stretch to the bottom of the window
   instead of a fixed height.
+- **Resizable search filters**: drag the right edge of the Find Orders /
+  Find Receipts filter column to widen it (double-click to reset); the
+  filter boxes stretch to fill it. The width is remembered.
+- **Dakota Warehouse branding**: our logo replaces Extensiv's on the top-bar
+  home button, and the single-facility picker beside it is hidden
+  (`src/inject/dense.css`; images in `src/inject/img/`).
+- **Smooth window resizing**: Extensiv's screens hold their size while you
+  drag the window edge and snap to the new size when you let go.
+- **SmartScan in the side panel**: a SmartScan tab next to Documents runs
+  Extensiv's scanner app (`3w.extensiv.com/scannerapp/`) beside the main
+  screen, with the same login. It stays loaded when you switch tabs, and what
+  it prints lands in Documents. It signs in through 3PL Warehouse Manager, so
+  it waits until that has loaded once. Ctrl/Cmd+1 / 2 switch tabs. Its
+  scan-gun-only header controls are trimmed (`src/inject/smartscan.css`) and
+  it follows Dark Mode (`src/inject/smartscan-dark.css`).
 - **Userscripts**: your own JavaScript, run in Extensiv pages.
 
 Runs on macOS and Windows.
@@ -59,6 +74,35 @@ guesses. To tune them:
 2. Generate one of each document
 3. Tools › **Open Document Log**: each line has the CDN URL and file name
 4. Put a distinctive piece of each into Settings › Document types › URL patterns
+
+## Quick Reports
+
+The third side-panel tab (Ctrl/Cmd+3) makes the Dakota app's Reports:
+**Transaction Summary** (any Transaction #, optionally without billing) and
+**MU Label** (4×6 pallet labels, one or a From–To range). The Extensiv worker
+(`dkta-extensiv-worker`, `/api/report`) builds each one; the app turns it into
+a PDF that shows in the tab and in Documents, and prints like any other
+document. Settings › Document types has a row for each, for auto-print and the
+printer.
+
+The worker needs this app's own key, `EXTENSIV_DESK_REPORT_SECRET` in the
+worker's Vercel env (separate from the Dakota app's `EXTENSIV_REPORT_SECRET`,
+so desktops can be cut off on their own). Paste it in Settings › Quick
+Reports, or pipe it in so nobody sees it:
+
+```bash
+printf '%s' "$EXTENSIV_DESK_REPORT_SECRET" | npx electron . --set-report-key
+```
+
+It's stored encrypted with the OS keychain (`report-key.bin` in the app's data
+folder) and no page can read it back. The worker's HTML is rendered with
+JavaScript off and no network access. To test without the real key, run
+`npm run mock`, set the reports worker to `http://localhost:4810` and the key to
+`mock-report-key-0123456789abcdef0123` (the worker wants 32+ characters).
+
+Note: the Dakota app checks each person before asking the worker; this app
+can't, so anyone using a machine that has the key can make these two
+(read-only) reports.
 
 ## Printing
 

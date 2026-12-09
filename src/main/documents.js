@@ -1,11 +1,12 @@
 // Captures documents that Extensiv opens in a new tab (pick tickets, receipt
 // tickets, packing slips, shipping labels, pallet IDs), classifies them,
 // keeps them for the side panel, and auto-prints when configured.
-const { app, BrowserWindow } = require('electron');
+const { app } = require('electron');
 const { EventEmitter } = require('events');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { pathToFileURL } = require('url');
 const { printPdf } = require('./printing');
 
 const MAX_DOCS = 50;
@@ -35,11 +36,17 @@ class DocumentManager extends EventEmitter {
    * `openInApp(url)` is called for new tabs that are not documents.
    */
   attach(contents, openInApp) {
-    contents.setWindowOpenHandler(({ url, frame }) => {
-      this.#log({ event: 'window-open', url, frame: frame?.url });
+    contents.setWindowOpenHandler(({ url }) => {
+      this.#log({ event: 'window-open', url });
 
       if (/^https?:/i.test(url)) {
         this.captureUrl(url, { openInApp });
+        return { action: 'deny' };
+      }
+
+      // Extensiv builds the PDF in the WMS frame and opens it as a blob: URL.
+      if (/^blob:/i.test(url)) {
+        this.captureBlob(contents, url, { openInApp });
         return { action: 'deny' };
       }
 
@@ -65,18 +72,19 @@ class DocumentManager extends EventEmitter {
         if (done) return;
         done = true;
         clearTimeout(timer);
-        if (url) this.captureUrl(url, { openInApp });
+        if (/^blob:/i.test(url)) this.captureBlob(contents, url, { openInApp });
+        else if (url) this.captureUrl(url, { openInApp });
         if (!win.isDestroyed()) win.destroy();
       };
+      const isTarget = (url) => /^(https?|blob):/i.test(url);
       win.webContents.on('will-navigate', (e, url) => {
-        if (/^https?:/i.test(url)) { e.preventDefault(); finish(url); }
+        if (isTarget(url)) { e.preventDefault(); finish(url); }
       });
       win.webContents.on('did-start-navigation', (details) => {
-        const url = details.url;
-        if (details.isMainFrame && /^https?:/i.test(url)) finish(url);
+        if (details.isMainFrame && isTarget(details.url)) finish(details.url);
       });
       win.webContents.on('will-redirect', (e, url) => {
-        if (/^https?:/i.test(url)) { e.preventDefault(); finish(url); }
+        if (isTarget(url)) { e.preventDefault(); finish(url); }
       });
       const timer = setTimeout(() => {
         if (done || win.isDestroyed()) return;
@@ -86,6 +94,42 @@ class DocumentManager extends EventEmitter {
       }, BLANK_TAB_TIMEOUT_MS);
       win.on('closed', () => clearTimeout(timer));
     });
+  }
+
+  /**
+   * A blob: URL only resolves inside the origin that created it, so read it
+   * from that frame (e.g. the 3w.extensiv.com WMS iframe) and hand the bytes
+   * back here. The page's `pageUrl` is kept as a classification hint.
+   */
+  async captureBlob(contents, url, { openInApp } = {}) {
+    let origin;
+    try { origin = new URL(url.slice(5)).origin; } catch { origin = null; }
+    const frames = contents.mainFrame.framesInSubtree.filter((f) => !origin || f.origin === origin);
+    const READ_BLOB = `(async () => {
+      const r = await fetch(${JSON.stringify(url)});
+      const b = await r.blob();
+      const buf = new Uint8Array(await b.arrayBuffer());
+      let s = '';
+      for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      return { type: b.type, data: btoa(s), pageUrl: location.href, pageTitle: document.title };
+    })()`;
+
+    for (const frame of frames) {
+      try {
+        const r = await frame.executeJavaScript(READ_BLOB);
+        const bytes = Buffer.from(r.data, 'base64');
+        this.#log({ event: 'blob-read', url, type: r.type, bytes: bytes.length, pageUrl: r.pageUrl, pageTitle: r.pageTitle });
+        if (bytes.subarray(0, 5).toString() === '%PDF-') {
+          await this.addPdf(bytes, { url, fileName: '', pageUrl: r.pageUrl });
+        } else {
+          openInApp?.(url); // Not a PDF (an HTML blob?): show it as-is.
+        }
+        return;
+      } catch (err) {
+        this.#log({ event: 'blob-read-failed', url, frame: frame.url, error: String(err) });
+      }
+    }
+    this.#log({ event: 'blob-unreadable', url, frames: frames.length });
   }
 
   /** Fetch a URL and decide whether it is a document or just a page. */
@@ -126,68 +170,49 @@ class DocumentManager extends EventEmitter {
       }
     }
 
-    // A printable HTML page served from a document host: render it to PDF.
-    if (contentType.includes('text/html') && this.#isDocumentHost(finalUrl)) {
-      try {
-        const bytes = await this.#renderHtmlToPdf(finalUrl);
-        await this.addPdf(bytes, { url: finalUrl, fileName: fileNameFrom('', finalUrl, '.pdf') });
-        return;
-      } catch (err) {
-        this.#log({ event: 'render-failed', url, error: String(err) });
-      }
-    }
-
     // Anything else (a normal Extensiv screen, help page...) opens in-app.
     openInApp?.(url);
   }
 
-  #isDocumentHost(url) {
-    const hosts = this.settings.get('documentHosts') || [];
-    if (!hosts.length) return false;
-    const host = new URL(url).hostname;
-    return hosts.some((h) => host === h || host.endsWith(`.${h}`));
-  }
-
   #watchDownloads() {
-    // Covers a CDN that serves the document as an attachment download.
-    this.session.on('will-download', (event, item) => {
-      const name = item.getFilename();
-      if (item.getMimeType() !== 'application/pdf' && !/\.pdf$/i.test(name)) return;
-      const savePath = path.join(this.dir, `dl-${Date.now()}-${safeName(name)}`);
+    // Downloads save straight to the Downloads folder (no dialog), like a
+    // browser. PDFs (e.g. order attachments) also show in the panel.
+    this.session.on('will-download', (_event, item) => {
+      const name = item.getFilename() || 'download';
+      const savePath = uniquePath(app.getPath('downloads'), name);
       item.setSavePath(savePath);
+      const isPdf = item.getMimeType() === 'application/pdf' || /\.pdf$/i.test(name);
       item.once('done', async (_e, state) => {
-        this.#log({ event: 'download', url: item.getURL(), state, name });
-        if (state !== 'completed') return;
-        const bytes = fs.readFileSync(savePath);
-        fs.rmSync(savePath, { force: true });
-        await this.addPdf(bytes, { url: item.getURL(), fileName: name });
+        this.#log({ event: 'download', url: item.getURL(), state, name, savePath, isPdf });
+        if (state !== 'completed' || !isPdf) return;
+        try {
+          const bytes = fs.readFileSync(savePath);
+          if (bytes.subarray(0, 5).toString() !== '%PDF-') return;
+          await this.addPdf(bytes, { url: item.getURL(), fileName: path.basename(savePath), forceType: 'attachment', savedPath: savePath });
+        } catch (err) {
+          this.#log({ event: 'download-capture-failed', name, error: String(err) });
+        }
       });
     });
   }
 
-  async #renderHtmlToPdf(url) {
-    const win = new BrowserWindow({
-      show: false,
-      webPreferences: { session: this.session, sandbox: true, contextIsolation: true },
-    });
-    try {
-      await win.loadURL(url);
-      return await win.webContents.printToPDF({ pageSize: 'Letter', printBackground: true });
-    } finally {
-      win.destroy();
-    }
-  }
-
   // --------------------------------------------------------------- documents
 
-  async addPdf(bytes, { url, fileName }) {
+  async addPdf(bytes, { url, fileName, pageUrl = '', forceType = null, savedPath = null }) {
     const id = crypto.randomUUID();
     const filePath = path.join(this.dir, `${id}.pdf`);
     fs.writeFileSync(filePath, bytes);
 
     const pageSize = readPageSize(bytes);
-    const type = this.classify(url, fileName, pageSize);
+    const info = readPdfInfo(bytes);
+    // Blob URLs say nothing, so the PDF's own title/subject and the Extensiv
+    // screen it came from are matched too.
+    const hints = [info.title, info.subject, info.keywords, pageUrl].filter(Boolean).join(' ');
+    if (!fileName) fileName = info.title ? `${safeName(info.title)}.pdf` : 'document.pdf';
+    const type = forceType || this.classify(`${url} ${hints}`, fileName, pageSize);
     const typeCfg = this.settings.get('docTypes')[type];
+    // Attachments can be any size; trust the PDF over the type's default.
+    const media = forceType && pageSize ? pageSize.media : typeCfg.media;
     const doc = {
       id,
       url,
@@ -195,8 +220,9 @@ class DocumentManager extends EventEmitter {
       filePath,
       type,
       typeLabel: typeCfg.label,
-      media: typeCfg.media,
+      media,
       pageSize,
+      savedPath, // the user's own copy (Downloads), if any
       createdAt: Date.now(),
       status: 'new', // new | printing | printed | error
       error: null,
@@ -204,7 +230,7 @@ class DocumentManager extends EventEmitter {
     };
     this.docs.unshift(doc);
     for (const old of this.docs.splice(MAX_DOCS)) fs.rmSync(old.filePath, { force: true });
-    this.#log({ event: 'document', id, url, fileName, pageSize, type });
+    this.#log({ event: 'document', id, url, fileName, pageSize, info, pageUrl, type, file: filePath });
 
     this.emit('updated');
     if (typeCfg.showInPanel || !typeCfg.autoPrint) this.emit('focus', id);
@@ -224,7 +250,7 @@ class DocumentManager extends EventEmitter {
     try { haystack = decodeURIComponent(haystack); } catch { /* keep raw */ }
 
     for (const [key, cfg] of Object.entries(types)) {
-      if (key.startsWith('other')) continue;
+      if (key.startsWith('other') || key === 'attachment') continue;
       if (media && cfg.media !== media) continue;
       const hit = (cfg.urlPatterns || []).some((p) => {
         try { return new RegExp(p, 'i').test(haystack); } catch { return false; }
@@ -284,7 +310,7 @@ class DocumentManager extends EventEmitter {
   }
 
   list() {
-    return this.docs.map(({ filePath, ...d }) => ({ ...d, fileUrl: `file://${filePath.replace(/\\/g, '/').replace(/^([A-Za-z]:)/, '/$1')}`, printer: this.printerFor(d) }));
+    return this.docs.map(({ filePath, ...d }) => ({ ...d, fileUrl: pathToFileURL(filePath).href, printer: this.printerFor(d) }));
   }
 
   // ---------------------------------------------------------------- helpers
@@ -321,6 +347,28 @@ function readPageSize(bytes) {
   return { widthIn: +w.toFixed(2), heightIn: +h.toFixed(2), media };
 }
 
+// Pull Title/Subject/Keywords/Creator/Producer from the PDF's Info dictionary
+// when it isn't compressed. Handles (literal) and <FEFF hex> strings.
+function readPdfInfo(bytes) {
+  const text = bytes.toString('latin1');
+  const out = {};
+  for (const key of ['Title', 'Subject', 'Keywords', 'Creator', 'Producer']) {
+    const lit = text.match(new RegExp(`/${key}\\s*\\(((?:\\\\.|[^\\\\)])*)\\)`));
+    const hex = text.match(new RegExp(`/${key}\\s*<([0-9A-Fa-f\\s]+)>`));
+    let value = null;
+    if (lit) value = lit[1].replace(/\\([()\\])/g, '$1');
+    else if (hex) value = decodeHexString(hex[1].replace(/\s+/g, ''));
+    if (value) out[key.toLowerCase()] = value.replace(/^\uFEFF/, '').trim();
+  }
+  return out;
+}
+
+function decodeHexString(hex) {
+  const buf = Buffer.from(hex, 'hex');
+  if (buf[0] === 0xfe && buf[1] === 0xff) return buf.subarray(2).swap16().toString('utf16le');
+  return buf.toString('latin1');
+}
+
 function fileNameFrom(disposition, url, ext = '') {
   const m = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
   if (m) { try { return decodeURIComponent(m[1]); } catch { return m[1]; } }
@@ -328,8 +376,17 @@ function fileNameFrom(disposition, url, ext = '') {
   return ext && !base.toLowerCase().endsWith(ext) ? base + ext : base;
 }
 
+// Downloads/name.pdf, or "name (1).pdf" etc. if taken.
+function uniquePath(dir, name) {
+  const ext = path.extname(name);
+  const base = path.basename(name, ext);
+  let candidate = path.join(dir, name);
+  for (let i = 1; fs.existsSync(candidate); i++) candidate = path.join(dir, `${base} (${i})${ext}`);
+  return candidate;
+}
+
 function safeName(name) {
   return name.replace(/[^\w.-]+/g, '_').slice(0, 80);
 }
 
-module.exports = { DocumentManager, readPageSize };
+module.exports = { DocumentManager, readPageSize, readPdfInfo };

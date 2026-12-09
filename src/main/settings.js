@@ -19,6 +19,11 @@ const DEFAULT_DOC_TYPES = {
   // Fallbacks when nothing above matches.
   otherLetter:   { label: 'Other document', media: 'letter',   autoPrint: false, showInPanel: true, printer: '', urlPatterns: [] },
   otherLabel:    { label: 'Other label',    media: 'label4x6', autoPrint: false, showInPanel: true, printer: '', urlPatterns: [] },
+  // PDFs you download (order/receipt attachments). Paper size comes from the PDF.
+  attachment:    { label: 'Attachment',     media: 'letter',   autoPrint: false, showInPanel: true, printer: '', urlPatterns: [] },
+  // Made from the Quick Reports tab (never matched by URL).
+  transactionSummary: { label: 'Transaction Summary', media: 'letter', autoPrint: false, showInPanel: true, printer: '', urlPatterns: [] },
+  muLabel:       { label: 'MU Label',       media: 'label4x6', autoPrint: false, showInPanel: true, printer: '', urlPatterns: [] },
 };
 
 const DEFAULTS = {
@@ -32,13 +37,19 @@ const DEFAULTS = {
   // Size the main order/receipt grids to reach the bottom of the window
   // instead of the fixed 2000px height from the dense CSS.
   anchorGrids: true,
+  // Zoom for the main Extensiv view, in percent.
+  zoom: 100,
+  // GPU rendering. Only read at launch; changing it needs a restart.
+  hardwareAcceleration: true,
   panelOpen: true,
+  // Which side-panel tab is showing: 'docs', 'scan' (SmartScan) or 'reports'.
+  panelTab: 'docs',
+  scannerUrl: 'https://3w.extensiv.com/scannerapp/',
+  // The Extensiv worker that makes Quick Reports (the Dakota app's Reports).
+  reportsUrl: 'https://dkta-extensiv-worker.vercel.app',
   panelWidth: 440,
   // Record every captured new-tab URL to the debug log (helps tune urlPatterns).
   debugDocs: false,
-  // Hosts treated as document CDNs: a new tab to one of these is captured.
-  // Empty = capture every new tab that turns out to be a PDF or a printable page.
-  documentHosts: [],
   docTypes: DEFAULT_DOC_TYPES,
   windowBounds: { width: 1440, height: 900 },
 };

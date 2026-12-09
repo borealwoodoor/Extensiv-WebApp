@@ -1,5 +1,8 @@
+/* Theme follows the app's Dark Mode setting (data-theme on <html>),
+   not the OS, so the panel matches the Extensiv screens. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
+  --preview-bg: #e4e5e8;
   --bg: #f6f6f7;
   --surface: #ffffff;
   --border: #d9dade;
@@ -13,21 +16,22 @@
   --sel: #e3f2f2;
   font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1c1d20;
-    --surface: #26272b;
-    --border: #3a3b40;
-    --text: #e8e8ea;
-    --muted: #9a9ca3;
-    --accent: #23a8a8;
-    --sel: #20393a;
-    --ok: #5cc28a;
-    --warn: #e0a640;
-    --err: #ff8a80;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --preview-bg: #3a3b40;
+  --bg: #1c1d20;
+  --surface: #26272b;
+  --border: #3a3b40;
+  --text: #e8e8ea;
+  --muted: #9a9ca3;
+  --accent: #23a8a8;
+  --sel: #20393a;
+  --ok: #5cc28a;
+  --warn: #e0a640;
+  --err: #ff8a80;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); }
 button, select, input { font: inherit; color: inherit; }
 button {
@@ -47,8 +51,36 @@ select, input[type=text], input[type=number], input[type=url] {
 
 /* ---------------------------------------------------------------- panel */
 body.panel { height: 100vh; display: flex; flex-direction: column; border-left: 1px solid var(--border); }
-.bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-.bar h1 { font-size: 13px; margin: 0; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+/* Height must match PANEL_HEADER in main.js (SmartScan sits below it). */
+.bar { display: flex; align-items: stretch; justify-content: space-between; height: 44px; flex: none; padding: 0 6px 0 4px; border-bottom: 1px solid var(--border); }
+.bar-actions { display: flex; align-items: center; }
+.tabs { display: flex; gap: 2px; }
+.tab {
+  border: 0; border-radius: 0; background: transparent; color: var(--muted);
+  font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em;
+  padding: 0 10px; border-bottom: 2px solid transparent; display: inline-flex; align-items: center; gap: 6px;
+}
+.tab:hover { color: var(--text); }
+.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.tab-count {
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--accent); color: var(--accent-text); font-size: 10px;
+  display: inline-flex; align-items: center; justify-content: center; letter-spacing: 0;
+}
+.docs-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.scan-wait { padding: 32px 20px; text-align: center; color: var(--muted); }
+.scan-wait p { margin: 0 0 16px; }
+.reports-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.r-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-bottom: 1px solid var(--border); flex: none; }
+.r-group { display: flex; flex-direction: column; gap: 8px; }
+.r-row { display: flex; gap: 8px; }
+.r-row .r-field { flex: 1; }
+.r-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.r-field > span { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.r-check { display: flex; align-items: center; gap: 6px; }
+.r-actions { display: flex; align-items: center; gap: 10px; }
+.r-actions .status { margin: 0; }
+.status.busy { color: var(--warn); }
 .doc-list { list-style: none; margin: 0; padding: 4px; max-height: 32vh; overflow-y: auto; border-bottom: 1px solid var(--border); flex: none; }
 .doc-list:empty { display: none; }
 .doc { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
@@ -70,7 +102,27 @@ body.panel { height: 100vh; display: flex; flex-direction: column; border-left: 
 .status { margin: 0 10px 6px; font-size: 12px; color: var(--muted); }
 .status.printed { color: var(--ok); }
 .status.error { color: var(--err); }
-#preview { flex: 1; width: 100%; border: 0; border-top: 1px solid var(--border); background: #525659; }
+#preview, #r-preview { flex: 1; width: 100%; border: 0; border-top: 1px solid var(--border); background: var(--preview-bg); }
+
+/* Collapsed strip */
+.rail { display: none; }
+body.panel.collapsed > :not(.rail) { display: none !important; }
+body.panel.collapsed .rail {
+  display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--surface);
+}
+.rail-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  width: 100%; padding: 12px 0; border: 0; border-radius: 0; border-bottom: 1px solid var(--border);
+  background: transparent; color: var(--muted);
+}
+.rail-btn:hover { color: var(--text); background: var(--sel); }
+.rail-label { writing-mode: vertical-rl; letter-spacing: .08em; text-transform: uppercase; font-size: 11px; font-weight: 600; }
+.rail-count {
+  min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px;
+  background: var(--accent); color: var(--accent-text); font-size: 11px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.rail-count[hidden] { display: none; }
 
 /* ------------------------------------------------------------- settings */
 body.settings { padding: 16px 24px 40px; }
@@ -84,5 +136,8 @@ body.settings { padding: 16px 24px 40px; }
 .settings th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
 .settings td select, .settings td input[type=text] { width: 100%; }
 .settings .center { text-align: center; }
+.settings .inline { display: flex; align-items: center; gap: 8px; }
+.settings .inline input { flex: 1; }
+.settings input[type=password] { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; min-width: 0; }
 .settings .saved { color: var(--ok); font-size: 12px; margin-left: 8px; opacity: 0; transition: opacity .2s; }
 .settings .saved.show { opacity: 1; }

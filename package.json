@@ -1,11 +1,12 @@
 {
   "name": "extensiv-webapp",
-  "productName": "Extensiv Desk",
+  "productName": "DW Extensiv Integration",
   "version": "0.1.0",
   "description": "Dedicated desktop shell for Extensiv with in-window document panel, auto-printing, custom styles and userscripts.",
   "main": "src/main/main.js",
   "private": true,
   "scripts": {
+    "postinstall": "node dev/brand-electron.js",
     "start": "electron .",
     "dev": "electron . --debug-docs",
     "mock": "node dev/mock-extensiv.js",
@@ -21,8 +22,8 @@
     "electron-builder": "^26.0.0"
   },
   "build": {
-    "appId": "com.local.extensivdesk",
-    "productName": "Extensiv Desk",
+    "appId": "com.local.dwextensivintegration",
+    "productName": "DW Extensiv Integration",
     "files": [
       "src/**/*",
       "assets/**/*",

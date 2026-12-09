@@ -1,0 +1,42 @@
+/* SmartScan (side panel). Applied to the scanner page only, on every load. */
+
+/* The main menu's back arrow links to #mainmenu, i.e. itself; it only does
+   something inside Extensiv's own mobile app. The same button on Audits /
+   Lookup / Move / Pick / Pack returns to the menu and is kept. */
+#mainmenu .main-menu-back-btn {
+    display: none !important;
+}
+
+/* Header controls that only matter on a scan gun. The ☰ popup is Home (same
+   as the back arrow), Settings (scan-gun printer/barcode setup) and Logout
+   (would sign out the whole app's Extensiv session). */
+.hamburger-button-icon {
+    display: none !important;
+}
+
+/* Main menu: with the back arrow and ☰ gone the header is just the word
+   "MENU", and the panel's tab already says SmartScan. */
+#mainmenu > .ui-header {
+    display: none !important;
+}
+
+/* Other screens keep the header for its back arrow, but slimmer. */
+.ui-header {
+    height: auto !important; /* SmartScan fixes it at 80px */
+    min-height: 0 !important;
+    border-bottom-width: 3px !important;
+}
+.ui-header .ui-title {
+    font-size: 17px !important;
+    line-height: 22px !important;
+    margin-left: 48px !important;
+    padding-top: 10px !important;
+    padding-bottom: 10px !important;
+}
+.ui-header .main-menu-back-btn {
+    height: auto !important;
+}
+.ui-header .main-menu-back-btn {
+    top: 50% !important;
+    transform: translateY(-50%);
+}
