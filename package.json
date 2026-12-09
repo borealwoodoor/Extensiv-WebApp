@@ -1,0 +1,42 @@
+{
+  "name": "extensiv-webapp",
+  "productName": "Extensiv Desk",
+  "version": "0.1.0",
+  "description": "Dedicated desktop shell for Extensiv with in-window document panel, auto-printing, custom styles and userscripts.",
+  "main": "src/main/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --debug-docs",
+    "mock": "node dev/mock-extensiv.js",
+    "start:mock": "electron . --debug-docs --url=http://localhost:4810/",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win"
+  },
+  "dependencies": {
+    "pdf-to-printer": "^5.6.0"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.local.extensivdesk",
+    "productName": "Extensiv Desk",
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/pdf-to-printer/dist/*.exe"
+    ],
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.business"
+    },
+    "win": {
+      "target": "nsis"
+    }
+  }
+}

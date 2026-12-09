@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+  <title>Settings</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="settings">
+  <h1>Settings <span id="saved" class="saved">Saved</span></h1>
+  <p class="hint">Changes save as you make them.</p>
+
+  <h2>Appearance</h2>
+  <div class="row">
+    <label for="darkMode">Dark mode</label>
+    <div><input type="checkbox" id="darkMode"> <span class="hint">Inverts the WMS screens. Also under View › Dark Mode (Ctrl/Cmd+Shift+D).</span></div>
+  </div>
+  <div class="row">
+    <label for="anchorGrids">Anchor grids to window bottom</label>
+    <div><input type="checkbox" id="anchorGrids"> <span class="hint">Stretch order/receipt grids to the bottom edge instead of a fixed height.</span></div>
+  </div>
+  <div class="row">
+    <label for="panelWidth">Document panel width</label>
+    <div><input type="number" id="panelWidth" min="280" max="900" step="20"> px</div>
+  </div>
+
+  <h2>Printers</h2>
+  <p class="hint">Defaults per paper size. A document type below can override these.</p>
+  <div class="row">
+    <label for="letterPrinter">Letter (8.5×11) printer</label>
+    <select id="letterPrinter"></select>
+  </div>
+  <div class="row">
+    <label for="labelPrinter">4×6 label printer</label>
+    <select id="labelPrinter"></select>
+  </div>
+
+  <h2>Document types</h2>
+  <p class="hint">
+    Auto-print sends the document straight to its printer when it arrives. Show in panel opens it in the side panel
+    (a document that isn't auto-printed always shows). URL patterns are regular expressions matched against the
+    document's URL and file name, separated by commas. A pattern only counts if the PDF's page size fits the type.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Type</th><th>Paper</th><th class="center">Auto-print</th><th class="center">Show in panel</th><th>Printer</th><th>URL patterns</th></tr>
+    </thead>
+    <tbody id="types"></tbody>
+  </table>
+
+  <h2>Advanced</h2>
+  <div class="row">
+    <label for="startUrl">Start page</label>
+    <input type="url" id="startUrl">
+  </div>
+  <div class="row">
+    <label for="documentHosts">Document hosts</label>
+    <div>
+      <input type="text" id="documentHosts" placeholder="e.g. cdn.example.com">
+      <p class="hint">Comma-separated. PDFs are always captured; HTML pages from these hosts are also treated as documents.</p>
+    </div>
+  </div>
+  <div class="row">
+    <label for="debugDocs">Log captured documents</label>
+    <div><input type="checkbox" id="debugDocs"> <span class="hint">Records every new-tab URL to Tools › Open Document Log, to tune URL patterns.</span></div>
+  </div>
+
+  <script src="settings.js"></script>
+</body>
+</html>

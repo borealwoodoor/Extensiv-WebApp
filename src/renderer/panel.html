@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; frame-src file:; style-src 'self'; script-src 'self'">
+  <title>Documents</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="panel">
+  <header class="bar">
+    <h1>Documents</h1>
+    <div class="bar-actions">
+      <button id="settings" class="icon" title="Settings">⚙</button>
+      <button id="close" class="icon" title="Hide panel (Ctrl/Cmd+\)">✕</button>
+    </div>
+  </header>
+
+  <ul id="list" class="doc-list" aria-label="Recent documents"></ul>
+  <p id="empty" class="empty">Documents Extensiv opens in a new tab show up here: pick tickets, receipt tickets, packing slips, shipping labels and pallet IDs.</p>
+
+  <section id="detail" class="detail" hidden>
+    <div class="detail-bar">
+      <select id="type" title="Document type"></select>
+      <select id="printer" title="Printer"></select>
+      <button id="print" class="primary">Print</button>
+      <button id="more" class="icon" title="Show file">⋯</button>
+    </div>
+    <p id="status" class="status"></p>
+    <iframe id="preview" title="Document preview"></iframe>
+  </section>
+
+  <script src="panel.js"></script>
+</body>
+</html>

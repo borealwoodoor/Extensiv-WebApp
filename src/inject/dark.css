@@ -1,0 +1,115 @@
+/* Pseudo dark mode: toggled in Settings or View > Dark Mode.
+   From the Stylus style "Extensiv Dark Theme" (minus the dense-view rules,
+   which live in dense.css and are always on).
+
+   It inverts the WMS iframe (#spaWrapperIframe) from the outer page, then
+   re-inverts or lightens pieces inside the frame so they come out right. */
+
+#spaWrapperIframe {
+    color-scheme: dark;
+    filter: invert(0.92) hue-rotate(180deg) !important;
+}
+/* Left header + Menu bar inside the WMS frame.
+   Colors are light on purpose: the frame's invert filter turns them dark. */
+.hub-logo {
+    background-color: #f3f3f3 !important;
+}
+.hub-logo::after {
+    filter: invert(1) hue-rotate(180deg) !important;
+}
+.hub-navbar-title {
+    background-color: #e8e8e8 !important;
+}
+.hub-navbar-title h3 {
+    color: #111 !important;
+}
+.hub-navbar-title button.k-primary {
+    background: #d6d6d6 !important;
+    border-color: #d6d6d6 !important;
+    color: #111 !important;
+    box-shadow: none !important;
+}
+.hub-navbar-title button.k-primary * {
+    color: #111 !important;
+}
+/* Slide-out panel title bar (Orders, Receipts, etc.) */
+.vertical-dropdown-hub > li.title {
+    background-color: #e8e8e8 !important;
+}
+.vertical-dropdown-hub > li.title .title-text,
+.vertical-dropdown-hub > li.title .wms_icon_slideout_title_close,
+.vertical-dropdown-hub > li.title .wms_icon_slideout_title_close * {
+    color: #111 !important;
+}
+.vertical-dropdown-hub > li.title .wms_icon_slideout_title_close {
+    background-color: #d6d6d6 !important;
+}
+/* Teal buttons: undo the invert so they keep their real teal, white text */
+html.k-webkit :is(.primary_color, .primary_button_color) {
+    filter: invert(1) hue-rotate(180deg) !important;
+}
+html.k-webkit :is(.primary_color, .primary_button_color),
+html.k-webkit :is(.primary_color, .primary_button_color) * {
+    color: #fff !important;
+}
+
+/* Global rounded corners */
+html.k-webkit body * {
+    border-radius: 0px !important;
+}
+/* ...except grid cells and checkboxes */
+html.k-webkit :is(table, thead, tbody, tr, th, td, input[type=checkbox], input[type=radio]) {
+    border-radius: 0 !important;
+}
+/* ...and keep the pill-shaped teal buttons */
+html.k-webkit .primary_color {
+    border-radius: 50px !important;
+}
+
+html.k-webkit :is(.primary_color, .primary_button_color) {
+    border-radius: 0px !important;
+}
+/* Remove inverted shadow "glow" from popups and context menus */
+html.k-webkit :is(.k-popup, .k-menu-popup, .k-context-menu, .k-animation-container, .k-animation-container > *) {
+    box-shadow: none !important;
+}
+/* Context menu + submenu shadows */
+html.k-webkit :is(.k-menu-group, [class*="wms_context"]) {
+    box-shadow: none !important;
+}
+/* Context submenu shadows (all levels) */
+html.k-webkit .context-menu-wrapper.k-menu.k-context-menu :is(.k-item, .k-menu-item) ul {
+    box-shadow: none !important;
+}
+/* Dropdowns under the pill buttons: re-invert so they're dark like everything else */
+html.k-webkit .primary_color .k-menu-group {
+    filter: invert(1) hue-rotate(180deg) !important;
+}
+html.k-webkit .primary_color .k-menu-group,
+html.k-webkit .primary_color .k-menu-group * {
+    color: #000 !important;
+}
+html.k-webkit .primary_color .k-menu-group .k-disabled {
+    opacity: 0.4;
+}
+/* Hairline border on menus and submenus */
+html.k-webkit :is(.k-menu-group, .k-context-menu),
+html.k-webkit .context-menu-wrapper.k-menu.k-context-menu :is(.k-item, .k-menu-item) ul {
+    border: 0.5px solid #444 !important;
+}
+/* Outer Extensiv logo: drop white box, invert to white text */
+.MuiAppBar-root a.MuiLink-root:has(img) {
+    background-color: transparent !important;
+}
+.MuiAppBar-root a.MuiLink-root img {
+    filter: invert(1) hue-rotate(180deg) !important;
+}
+/* Left nav text + icons white */
+html.k-webkit #navbar-component :is(a, span, i, div, li, h3) {
+    color: #000 !important;
+}
+
+html.k-webkit body,
+html.k-webkit body *:not(button):not(.k-button):not(.k-button *):not(button *) {
+    color: #000 !important;
+}

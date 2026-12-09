@@ -1,0 +1,122 @@
+# Extensiv Desk
+
+A dedicated desktop app (Electron) for Extensiv. It loads the live site, keeps
+everything in one window, and adds:
+
+- **Document panel**: pick tickets, receipt tickets, packing slips, shipping
+  labels and pallet IDs that Extensiv opens in a new tab appear in a side panel
+  instead, with a preview and a Print button.
+- **Auto-print per document type**: send a document straight to its printer as
+  soon as it arrives, with no dialog. Letter (8.5×11) and 4×6 label documents
+  each have their own default printer, and every type can override it.
+- **Dense view (always on)** and **dark mode (toggle)**, from the former
+  Stylus styles, applied in every frame including the WMS iframe.
+- **Anchored grids**: order/receipt grids stretch to the bottom of the window
+  instead of a fixed height.
+- **Userscripts**: your own JavaScript, run in Extensiv pages.
+
+Runs on macOS and Windows.
+
+## Run it
+
+```bash
+npm install
+npm start
+```
+
+Sign in once; the login is kept between launches.
+
+| Shortcut | Action |
+|---|---|
+| Ctrl/Cmd + , | Settings |
+| Ctrl/Cmd + \\ | Show/hide document panel |
+| Ctrl/Cmd + Shift + D | Dark mode |
+| Ctrl/Cmd + [ / ] (Alt+←/→ on Windows) | Back / forward |
+
+## How documents are captured
+
+When Extensiv opens a new tab, the app stops it from opening and fetches the
+URL with your login. Two patterns are handled: a blank tab that is pointed at
+the CDN once the document is ready, and a tab opened straight at the CDN URL.
+A CDN response that is a download is handled too.
+
+- **PDF** → saved, classified, shown in the panel and/or auto-printed.
+- **Anything else** (another Extensiv screen, a help page) → opens in an app
+  window with the same login, never in your browser.
+
+**Classification.** The PDF's page size decides Letter vs 4×6. Then each
+type's **URL patterns** (regexes in Settings › Document types) are matched
+against the URL and file name to tell, say, a pick ticket from a packing slip.
+A pattern only counts if the page size fits the type, so a loose pattern can't
+send a label to the letter printer. Unmatched documents fall back to
+"Other document" / "Other label", and you can change a document's type from
+the panel.
+
+The default patterns (`pick`, `receipt`, `pack`, `label`, `pallet`) are
+guesses. To tune them:
+
+1. Tools › **Log Captured Documents** (on)
+2. Generate one of each document
+3. Tools › **Open Document Log**: each line has the CDN URL and file name
+4. Put a distinctive piece of each into Settings › Document types › URL patterns
+
+## Printing
+
+Printing goes through the OS, not Chromium, because Chromium's silent PDF
+printing is unreliable:
+
+- **macOS**: CUPS `lp`. Letter uses `media=Letter`, labels use
+  `media=Custom.4x6in`, both `fit-to-page`.
+- **Windows**: SumatraPDF (bundled by `pdf-to-printer`), scaled to fit. For
+  labels, set the thermal printer's own default stock to 4×6 in its driver.
+
+## Styles
+
+- `src/inject/dense.css`: always on. The two Stylus styles disagreed on where
+  to put the mass-add dialog (`left: 130.5px` vs centered); this uses centered.
+- `src/inject/dark.css`: the dark mode toggle. It inverts `#spaWrapperIframe`
+  from the outer page and corrects pieces inside the frame.
+
+Edit them and reload (Ctrl/Cmd+R).
+
+## Userscripts
+
+Tools › **Open Userscripts Folder**. Each `.js` file runs in the page after it
+loads. Add `// @match` lines to limit where it runs (`*` = wildcard); with
+none, it runs in every Extensiv frame. See `example.js.disabled` there.
+
+## Development
+
+```bash
+npm run mock        # local fake Extensiv on http://localhost:4810
+npm run start:mock  # app pointed at the mock, with document logging on
+```
+
+To test without printing anything, set `EXTDESK_DRY_PRINT=1`: prints are
+logged instead of sent. To use a separate profile (login, settings,
+documents), set `EXTDESK_USER_DATA=/some/folder`.
+
+```text
+src/main/main.js        window, side panel, menu, IPC, userscripts
+src/main/documents.js   new-tab capture, classification, document list
+src/main/printing.js    OS printing (lp / SumatraPDF)
+src/main/settings.js    settings file and defaults
+src/preload/extensiv.js runs in every Extensiv frame: CSS, dark mode, grid anchoring, userscripts
+src/preload/panel.js    API for the panel and settings pages
+src/renderer/           panel and settings UI
+src/inject/             dense.css, dark.css
+dev/mock-extensiv.js    local mock for testing
+```
+
+## Packaging
+
+```bash
+npm run dist:mac
+```
+
+```bash
+npm run dist:win
+```
+
+Installers are unsigned. macOS will need right-click › Open the first time;
+Windows SmartScreen will warn until the app is code-signed.

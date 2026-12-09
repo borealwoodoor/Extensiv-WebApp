@@ -1,0 +1,34 @@
+/* Dense view: always on, in every Extensiv frame.
+   From the Stylus styles "Extensiv Dense View" + "Exstensiv Fixes".
+
+   The main grid's height is a fallback: with "Anchor grids to window bottom"
+   on (the default), extensiv.js sizes `.wms-grid-area-wrapper` to reach the
+   bottom of the window and overrides the 2000px below. */
+
+.wms-virtual-grid-holder .wms-grid-area-wrapper {
+    max-height: none !important;
+    height: 2000px !important;
+}
+
+.wms-collapsible-div .wms-collapsible-content {
+    max-height: none !important;
+    height: 100% !important;
+}
+
+.manage-order-proto-holder-newtab .calculate-charge-section {
+    max-height: none !important;
+    height: 1200px
+}
+
+/* Mass-add dialog: size from "Dense View", centering from "Fixes"
+   (the two styles disagreed on `left`; centered works at any width). */
+.proto-mass-add_model_wrapper {
+    width: 1300px !important;
+    min-width: 1300px !important;
+    height: 1180px !important;
+    min-height: 1180px !important;
+    max-height: 1180px !important;
+    top: 25px !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+}
