@@ -110,6 +110,61 @@ html.k-webkit #navbar-component :is(a, span, i, div, li, h3) {
 }
 
 html.k-webkit body,
-html.k-webkit body *:not(button):not(.k-button):not(.k-button *):not(button *) {
+html.k-webkit body *:not(button):not(.k-button):not(.k-button *):not(button *):not(:is(.primary_color *, .primary_button_color *, .search-hover-tooltip, .search-hover-tooltip *)) {
     color: #000 !important;
+}
+/* Exceptions to the rule above (one :is() so it doesn't raise specificity):
+   - Toolbar Manage / Create / Allocate / Batch / Documents are Kendo menu
+     items (li.primary_color), not buttons; their labels must stay white.
+     Their dropdown lists stay dark via the .primary_color .k-menu-group rule.
+   - Hover tooltips (e.g. Multi Search help) are natively dark with light
+     text; they're re-inverted below so they show that way. */
+html.k-webkit .search-hover-tooltip {
+    filter: invert(1) hue-rotate(180deg) !important;
+    box-shadow: none !important;
+}
+
+/* Left-menu pull-out (Orders, Receipts...): its inset shadow inverts into a
+   glow along the inner edges. (The pink active-item bar is also an inset
+   shadow, on the li, and is left alone.) */
+.vertical-dropdown-hub {
+    box-shadow: none !important;
+}
+
+/* WMS header icons (Pendo smiley, ?, gear, Support): Extensiv colors them
+   three different ways. Make them all black here so the frame's invert turns
+   them all white. */
+.hub-header .cogs-setting :is(i, a, a *),
+/* Extensiv forces the gear teal with `#body-component header .cogs-setting
+   a.gear-holder i !important`; this has to out-rank it. */
+#body-component header .cogs-setting a.gear-holder i#process-icon-nav {
+    color: #000 !important;
+}
+/* The smiley is a Pendo badge attached to <body> and positioned over the
+   header (other Pendo badges live inside the filters and are left alone). */
+body > ._pendo-badge ._pendo-badge-image {
+    filter: brightness(0) !important;
+}
+
+/* Hub pages (app.extensiv.com home, Company, Users...): these have no WMS
+   iframe to invert, so invert the sidebar and main content area instead.
+   Skips a <main> that holds the WMS iframe so it is not inverted twice.
+   No color-scheme: dark here: it would turn default text white before the
+   invert flips it back to black. */
+[class*="mainAppLayout"] > main:not(:has(#spaWrapperIframe)),
+[class*="mainAppLayout"] .MuiDrawer-paper {
+    filter: invert(0.92) hue-rotate(180deg) !important;
+}
+/* Logos and the pink menu bar keep their real colors. */
+[class*="mainAppLayout"] > main:not(:has(#spaWrapperIframe)) img,
+[class*="mainAppLayout"] .MuiDrawer-paper img,
+[class*="mainAppLayout"] .MuiDrawer-paper .sidebar-global-menu {
+    filter: invert(1) hue-rotate(180deg) !important;
+}
+/* Shadows invert into a light glow; drop them in the inverted areas. */
+[class*="mainAppLayout"] > main:not(:has(#spaWrapperIframe)) *,
+[class*="mainAppLayout"] .MuiDrawer-root,
+[class*="mainAppLayout"] .MuiDrawer-paper,
+[class*="mainAppLayout"] .MuiDrawer-paper * {
+    box-shadow: none !important;
 }

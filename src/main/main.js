@@ -1,5 +1,5 @@
 const {
-  app, BaseWindow, BrowserWindow, WebContentsView, Menu, ipcMain, session, shell, dialog,
+  app, BaseWindow, BrowserWindow, WebContentsView, Menu, ipcMain, session, shell, dialog, webFrameMain,
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -15,8 +15,38 @@ const args = process.argv.slice(1);
 const argUrl = args.find((a) => a.startsWith('--url='))?.slice(6);
 const argDebugDocs = args.includes('--debug-docs');
 
+const APP_NAME = 'DW Extensiv Integration';
+
+// The app was called "Extensiv Desk" first. Move its data folder (login,
+// settings, documents) to the new name so nothing is lost.
+if (!process.env.EXTDESK_USER_DATA) {
+  const oldDir = path.join(app.getPath('appData'), 'Extensiv Desk');
+  const newDir = app.getPath('userData');
+  // Electron may already have created an empty newDir by now, so "not yet
+  // used" means no settings.json there (it's written on first close).
+  const newUnused = !fs.existsSync(path.join(newDir, 'settings.json'));
+  if (oldDir !== newDir && fs.existsSync(oldDir) && newUnused) {
+    try {
+      fs.rmSync(newDir, { recursive: true, force: true });
+      fs.renameSync(oldDir, newDir);
+    } catch (err) {
+      console.error('Could not move old data folder:', err);
+    }
+  }
+}
+
 // Separate profile for testing (keeps the real login and settings untouched).
-if (process.env.EXTDESK_USER_DATA) app.setPath('userData', process.env.EXTDESK_USER_DATA);
+if (process.env.EXTDESK_USER_DATA) {
+  app.setPath('userData', process.env.EXTDESK_USER_DATA);
+  app.setPath('downloads', path.join(process.env.EXTDESK_USER_DATA, 'downloads'));
+}
+
+// Hardware acceleration can only be turned off before the app is ready, so
+// read that one setting straight from the file.
+try {
+  const saved = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8'));
+  if (saved.hardwareAcceleration === false) app.disableHardwareAcceleration();
+} catch { /* first run: keep it on */ }
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -25,10 +55,21 @@ let docs;
 let win; // BaseWindow
 let extensivView;
 let panelView;
+let scannerView; // SmartScan, created the first time its tab is opened
+// SmartScan signs in with the 3PL Warehouse Manager session, which exists
+// only once the WMS (3w.extensiv.com) has loaded in the main view. Opened
+// before that, it fails with "HttpStatus: 404", so it waits for this.
+let wmsReady = false;
+const WMS_HOST = '3w.extensiv.com';
+const WMS_ENTRY_URL = 'https://app.extensiv.com/3pl-warehouse-manager';
 let settingsWin;
 
-const denseCss = fs.readFileSync(path.join(ROOT, 'inject', 'dense.css'), 'utf8');
-const darkCss = fs.readFileSync(path.join(ROOT, 'inject', 'dark.css'), 'utf8');
+// Read on every page load, so CSS edits apply on reload (Cmd/Ctrl+R).
+// Injected pages are https, so they can't load our files directly: an
+// `url("img/x.png")` in an inject stylesheet is inlined as a data: URL.
+const readInjectCss = (name) => fs.readFileSync(path.join(ROOT, 'inject', name), 'utf8')
+  .replace(/url\(["']?(img\/[\w.-]+\.png)["']?\)/g, (_, rel) =>
+    `url("data:image/png;base64,${fs.readFileSync(path.join(ROOT, 'inject', rel)).toString('base64')}")`);
 
 // ------------------------------------------------------------------ startup
 
@@ -38,7 +79,7 @@ app.whenReady().then(() => {
 
   const ses = session.fromPartition(PARTITION);
   // Present as plain Chrome so the site doesn't treat the app differently.
-  ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|extensiv-webapp|Extensiv Desk)\/\S+/g, ''));
+  ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|extensiv-webapp|Extensiv Desk|DW Extensiv Integration)\/\S+/g, ''));
 
   docs = new DocumentManager(settings, ses);
   ensureUserscriptsFolder();
@@ -47,17 +88,26 @@ app.whenReady().then(() => {
 
   docs.on('updated', () => sendToPanels('docs:updated', docs.list()));
   docs.on('focus', (id) => {
-    if (!settings.get('panelOpen')) setPanelOpen(true);
+    // Don't pull someone off SmartScan mid-scan; the Documents tab shows a
+    // count instead.
+    if (!settings.get('panelOpen')) {
+      settings.set('panelTab', 'docs');
+      setPanelOpen(true);
+    }
     sendToPanels('docs:focus', id);
   });
 
   settings.on('change', (key, value) => {
-    if (key === 'darkMode') broadcastToFrames('extdesk:dark-mode', value);
+    if (key === 'zoom') applyZoom();
+    if (key === 'darkMode') {
+      broadcastToFrames('extdesk:dark-mode', value);
+      applyScannerDark();
+    }
     if (key === 'anchorGrids') broadcastToFrames('extdesk:anchor-grids', value);
     if (key === 'docTypes' || key === 'letterPrinter' || key === 'labelPrinter') {
       sendToPanels('docs:updated', docs.list());
     }
-    if (['darkMode', 'anchorGrids', 'debugDocs', 'panelOpen'].includes(key)) buildMenu();
+    if (['darkMode', 'anchorGrids', 'debugDocs', 'panelOpen', 'panelTab', 'zoom'].includes(key)) buildMenu();
     sendToPanels('settings:changed', settings.get());
   });
 });
@@ -76,7 +126,7 @@ function createMainWindow(ses) {
     ...bounds,
     minWidth: 900,
     minHeight: 600,
-    title: 'Extensiv Desk',
+    title: APP_NAME,
     backgroundColor: '#1e1e1e',
   });
 
@@ -93,16 +143,42 @@ function createMainWindow(ses) {
   win.contentView.addChildView(extensivView);
   win.contentView.addChildView(panelView);
   layout();
-  win.on('resize', layout);
+  win.on('resize', onWindowResize);
   win.on('close', () => settings.set('windowBounds', win.getNormalBounds()));
   win.on('closed', () => { win = null; });
 
   docs.attach(extensivView.webContents, openInAppWindow);
-  extensivView.webContents.on('page-title-updated', (_e, title) => win?.setTitle(`${title} - Extensiv Desk`));
+  extensivView.webContents.on('did-frame-finish-load', (_e, _isMain, processId, routingId) => {
+    if (wmsReady) return;
+    let host = '';
+    try { host = new URL(webFrameMain.fromId(processId, routingId)?.url || '').hostname; } catch { /* ignore */ }
+    if (host !== WMS_HOST) return;
+    wmsReady = true;
+    sendToPanels('scanner:ready', true);
+    layout();
+  });
+  // Chromium keeps zoom per site and resets it when the page moves to another
+  // site (app.extensiv.com -> login...), so re-apply after each navigation.
+  extensivView.webContents.on('did-navigate', applyZoom);
+  extensivView.webContents.on('page-title-updated', (_e, title) => win?.setTitle(`${title} - ${APP_NAME}`));
   guardNavigation(extensivView.webContents);
 
   panelView.webContents.loadFile(path.join(ROOT, 'renderer', 'panel.html'));
   extensivView.webContents.loadURL(argUrl || settings.get('startUrl'));
+}
+
+const ZOOM_STEPS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
+
+function applyZoom() {
+  if (extensivView) extensivView.webContents.setZoomFactor(settings.get('zoom') / 100);
+}
+
+function stepZoom(dir) {
+  const z = settings.get('zoom');
+  const next = dir === 0 ? 100
+    : dir > 0 ? (ZOOM_STEPS.find((s) => s > z) ?? z)
+    : ([...ZOOM_STEPS].reverse().find((s) => s < z) ?? z);
+  settings.set('zoom', next);
 }
 
 function extensivPrefs(ses) {
@@ -115,21 +191,85 @@ function extensivPrefs(ses) {
   };
 }
 
-// Width of the collapsed "Documents" strip on the right edge.
+// Width of the collapsed strip on the right edge.
 const RAIL_WIDTH = 34;
+// Height of the panel's header (tabs); SmartScan sits below it. Must match
+// .bar in app.css.
+const PANEL_HEADER = 44;
 
-function layout() {
+// Extensiv re-lays out its grids on every size change, which made dragging
+// the window edge choppy. While the window is being resized, only the side
+// panel follows it; the Extensiv view keeps its old size (clipped, or with a
+// dark gap) and snaps to the new size once resizing has paused.
+const RESIZE_SETTLE_MS = 150;
+let resizeTimer = null;
+function onWindowResize() {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { resizeTimer = null; layout(); }, RESIZE_SETTLE_MS);
+  layout({ holdMain: true });
+}
+
+function layout({ holdMain = false } = {}) {
   if (!win) return;
   const { width, height } = win.getContentBounds();
   const open = settings.get('panelOpen');
   const panelWidth = open ? Math.min(settings.get('panelWidth'), Math.floor(width * 0.6)) : RAIL_WIDTH;
-  extensivView.setBounds({ x: 0, y: 0, width: width - panelWidth, height });
-  panelView.setBounds({ x: width - panelWidth, y: 0, width: panelWidth, height });
+  const x = width - panelWidth;
+  if (!holdMain) extensivView.setBounds({ x: 0, y: 0, width: x, height });
+  panelView.setBounds({ x, y: 0, width: panelWidth, height });
+
+  const showScanner = open && settings.get('panelTab') === 'scan' && wmsReady;
+  if (showScanner) ensureScanner();
+  if (scannerView) {
+    scannerView.setBounds({ x, y: PANEL_HEADER, width: panelWidth, height: Math.max(0, height - PANEL_HEADER) });
+    // Hidden, not destroyed, so switching tabs never loses a scan in progress.
+    scannerView.setVisible(showScanner);
+  }
 }
 
 function setPanelOpen(open) {
   settings.set('panelOpen', open);
   layout();
+}
+
+function setPanelTab(tab) {
+  settings.set('panelTab', tab === 'scan' ? 'scan' : 'docs');
+  if (!settings.get('panelOpen')) settings.set('panelOpen', true);
+  layout();
+}
+
+// SmartScan (Extensiv's scanner web app), shown in the side panel with the
+// same login. Plain view: none of the WMS CSS/userscripts apply to it.
+// Anything it prints goes through document capture like the main view.
+let scannerDarkKey = null;
+async function applyScannerDark() {
+  if (!scannerView) return;
+  const wc = scannerView.webContents;
+  const want = settings.get('darkMode');
+  if (want && !scannerDarkKey) {
+    scannerDarkKey = 'pending';
+    scannerDarkKey = await wc.insertCSS(readInjectCss('smartscan-dark.css'), { cssOrigin: 'author' });
+  } else if (!want && scannerDarkKey && scannerDarkKey !== 'pending') {
+    const key = scannerDarkKey;
+    scannerDarkKey = null;
+    await wc.removeInsertedCSS(key);
+  }
+}
+
+function ensureScanner() {
+  if (scannerView) return;
+  scannerView = new WebContentsView({
+    webPreferences: { session: session.fromPartition(PARTITION), sandbox: true, contextIsolation: true },
+  });
+  win.contentView.addChildView(scannerView);
+  docs.attach(scannerView.webContents, openInAppWindow);
+  guardNavigation(scannerView.webContents);
+  scannerView.webContents.on('dom-ready', () => {
+    scannerView.webContents.insertCSS(readInjectCss('smartscan.css'), { cssOrigin: 'author' });
+    scannerDarkKey = null; // inserted CSS is gone after a reload
+    applyScannerDark();
+  });
+  scannerView.webContents.loadURL(settings.get('scannerUrl'));
 }
 
 // New tabs that are not documents (other Extensiv screens, help pages...)
@@ -138,7 +278,7 @@ function openInAppWindow(url) {
   const child = new BrowserWindow({
     width: 1200,
     height: 850,
-    title: 'Extensiv Desk',
+    title: APP_NAME,
     webPreferences: extensivPrefs(session.fromPartition(PARTITION)),
   });
   docs.attach(child.webContents, openInAppWindow);
@@ -169,8 +309,8 @@ ipcMain.on('extdesk:frame-init', (event, url) => {
   if (!isExtensivUrl(url)) { event.returnValue = { isExtensiv: false }; return; }
   event.returnValue = {
     isExtensiv: true,
-    denseCss,
-    darkCss,
+    denseCss: readInjectCss('dense.css'),
+    darkCss: readInjectCss('dark.css'),
     darkMode: settings.get('darkMode'),
     anchorGrids: settings.get('anchorGrids'),
     userscripts: loadUserscripts(url),
@@ -205,21 +345,33 @@ ipcMain.handle('docs:list', () => docs.list());
 ipcMain.handle('docs:print', (_e, id, printer) => docs.print(id, printer));
 ipcMain.handle('docs:set-type', (_e, id, type) => docs.setType(id, type));
 ipcMain.handle('docs:remove', (_e, id) => docs.remove(id));
-ipcMain.handle('docs:show-file', (_e, id) => { const d = docs.get(id); if (d) shell.showItemInFolder(d.filePath); });
+ipcMain.handle('docs:show-file', (_e, id) => { const d = docs.get(id); if (d) shell.showItemInFolder(d.savedPath && fs.existsSync(d.savedPath) ? d.savedPath : d.filePath); });
 ipcMain.handle('printers:list', async () => {
   const printers = await extensivView.webContents.getPrintersAsync();
   return printers.map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!p.isDefault }));
 });
 ipcMain.handle('settings:get', () => settings.get());
 ipcMain.handle('settings:patch', (_e, partial) => {
-  const allowed = ['startUrl', 'letterPrinter', 'labelPrinter', 'darkMode', 'anchorGrids',
-    'panelWidth', 'debugDocs', 'documentHosts', 'docTypes'];
+  const allowed = ['startUrl', 'scannerUrl', 'letterPrinter', 'labelPrinter', 'darkMode', 'anchorGrids',
+    'panelWidth', 'debugDocs', 'docTypes', 'zoom', 'hardwareAcceleration'];
   const clean = Object.fromEntries(Object.entries(partial).filter(([k]) => allowed.includes(k)));
   settings.patch(clean);
   if ('panelWidth' in clean) layout();
   return settings.get();
 });
+ipcMain.handle('app:relaunch', () => { app.relaunch(); app.exit(0); });
+ipcMain.handle('app:gpu', () => ({
+  enabled: settings.get('hardwareAcceleration'),
+  active: app.getGPUFeatureStatus().gpu_compositing?.startsWith('enabled') ?? false,
+}));
 ipcMain.handle('panel:toggle', () => setPanelOpen(!settings.get('panelOpen')));
+ipcMain.handle('panel:tab', (_e, tab) => setPanelTab(tab));
+ipcMain.handle('scanner:ready', () => wmsReady);
+ipcMain.handle('wms:open', () => extensivView.webContents.loadURL(WMS_ENTRY_URL));
+ipcMain.handle('scanner:reload', () => {
+  if (!scannerView) return;
+  scannerView.webContents.loadURL(settings.get('scannerUrl'));
+});
 ipcMain.handle('settings:open', () => openSettings());
 
 // ------------------------------------------------------------ userscripts
@@ -312,13 +464,15 @@ function buildMenu() {
         { label: 'Forward', accelerator: isMac ? 'Cmd+]' : 'Alt+Right', click: () => wc().navigationHistory.canGoForward() && wc().navigationHistory.goForward() },
         { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => wc().reload() },
         { type: 'separator' },
-        { label: 'Document Panel', type: 'checkbox', checked: settings.get('panelOpen'), accelerator: 'CmdOrCtrl+\\', click: () => setPanelOpen(!settings.get('panelOpen')) },
+        { label: 'Side Panel', type: 'checkbox', checked: settings.get('panelOpen'), accelerator: 'CmdOrCtrl+\\', click: () => setPanelOpen(!settings.get('panelOpen')) },
+        { label: 'Documents', type: 'radio', checked: settings.get('panelTab') !== 'scan', accelerator: 'CmdOrCtrl+1', click: () => setPanelTab('docs') },
+        { label: 'SmartScan', type: 'radio', checked: settings.get('panelTab') === 'scan', accelerator: 'CmdOrCtrl+2', click: () => setPanelTab('scan') },
         { label: 'Dark Mode', type: 'checkbox', checked: settings.get('darkMode'), accelerator: 'CmdOrCtrl+Shift+D', click: (item) => settings.set('darkMode', item.checked) },
         { label: 'Anchor Grids to Window Bottom', type: 'checkbox', checked: settings.get('anchorGrids'), click: (item) => settings.set('anchorGrids', item.checked) },
         { type: 'separator' },
-        { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => wc().setZoomLevel(0) },
-        { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => wc().setZoomLevel(wc().getZoomLevel() + 0.5) },
-        { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => wc().setZoomLevel(wc().getZoomLevel() - 0.5) },
+        { label: `Actual Size${settings.get('zoom') !== 100 ? ` (now ${settings.get('zoom')}%)` : ''}`, accelerator: 'CmdOrCtrl+0', click: () => stepZoom(0) },
+        { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => stepZoom(1) },
+        { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => stepZoom(-1) },
         { type: 'separator' },
         { role: 'togglefullscreen' },
       ],
@@ -334,6 +488,7 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Developer Tools (Extensiv)', accelerator: isMac ? 'Alt+Cmd+I' : 'Ctrl+Shift+I', click: () => wc().toggleDevTools() },
         { label: 'Developer Tools (Panel)', click: () => panelView.webContents.toggleDevTools() },
+        { label: 'Developer Tools (SmartScan)', click: () => scannerView?.webContents.toggleDevTools() },
       ],
     },
     { role: 'windowMenu' },

@@ -54,11 +54,19 @@ table{border-collapse:collapse;width:100%}td{border-bottom:1px solid #eee;paddin
   <button class="primary_color" id="pack">Packing slip (direct)</button>
   <button class="primary_color" id="label">Shipping label 4x6</button>
   <button class="primary_color" id="pallet">Pallet ID 4x6</button>
+  <a href="/attach/Customer_PO_778.pdf">Download attachment (PDF)</a>
+  <a href="/attach/notes.txt" id="txt">Download attachment (txt)</a>
   <button id="help">Open a normal page</button>
 </div>
+<div class="new-layout-grid-filter-wrapper expandFilter" style="display:flex">
+<div class="new-layout-filter-wrapper" style="position:relative;padding:30px;width:425px;background:#f2f3f4">
+  <div class="find-receipt-search-filter" style="display:inline-flex"><div class="wms-collapsible-div" style="border:1px solid #ccc;padding:15px;width:100%">Filters <select style="width:100%"><option>Unspecified</option></select></div></div>
+</div>
+<div style="flex:1">
 <div class="wms-virtual-grid-holder"><div class="wms-grid-area-wrapper" id="grid"><table>
 ${Array.from({ length: 80 }, (_, i) => `<tr><td>Order ${1000 + i}</td><td>Customer ${i % 7}</td><td>Allocated</td></tr>`).join('')}
 </table></div></div>
+</div></div>
 <script>
 let n = 100;
 const later = (fn) => setTimeout(fn, 1200);
@@ -91,6 +99,17 @@ http.createServer((req, res) => {
     const pdf = makePdf(`${m[1]} #${m[2]}`, isLabel ? 288 : 612, isLabel ? 432 : 792);
     res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': pdf.length });
     res.end(pdf);
+    return;
+  }
+  const att = url.pathname.match(/^\/attach\/(.+)$/);
+  if (att) {
+    const isPdf = att[1].endsWith('.pdf');
+    const body = isPdf ? makePdf('Customer PO', 612, 792) : Buffer.from('just notes');
+    res.writeHead(200, {
+      'Content-Type': isPdf ? 'application/pdf' : 'text/plain',
+      'Content-Disposition': `attachment; filename="${att[1]}"`,
+    });
+    res.end(body);
     return;
   }
   const pages = { '/': OUTER, '/smartui/': WMS, '/help': '<!DOCTYPE html><title>Help</title><h1>A normal page</h1>' };

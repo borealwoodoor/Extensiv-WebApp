@@ -20,7 +20,11 @@
     <div><input type="checkbox" id="anchorGrids"> <span class="hint">Stretch order/receipt grids to the bottom edge instead of a fixed height.</span></div>
   </div>
   <div class="row">
-    <label for="panelWidth">Document panel width</label>
+    <label for="zoom">Page zoom</label>
+    <div><select id="zoom"></select> <span class="hint">Extensiv screens only. Also View › Zoom In/Out (Ctrl/Cmd + = / −).</span></div>
+  </div>
+  <div class="row">
+    <label for="panelWidth">Side panel width</label>
     <div><input type="number" id="panelWidth" min="280" max="900" step="20"> px</div>
   </div>
 
@@ -54,10 +58,14 @@
     <input type="url" id="startUrl">
   </div>
   <div class="row">
-    <label for="documentHosts">Document hosts</label>
+    <label for="scannerUrl">SmartScan page</label>
+    <input type="url" id="scannerUrl">
+  </div>
+  <div class="row">
+    <label for="hardwareAcceleration">Hardware acceleration</label>
     <div>
-      <input type="text" id="documentHosts" placeholder="e.g. cdn.example.com">
-      <p class="hint">Comma-separated. PDFs are always captured; HTML pages from these hosts are also treated as documents.</p>
+      <input type="checkbox" id="hardwareAcceleration"> <span id="gpu-status" class="hint"></span>
+      <button id="relaunch" hidden>Restart now</button>
     </div>
   </div>
   <div class="row">

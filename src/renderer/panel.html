@@ -8,19 +8,34 @@
 </head>
 <body class="panel">
   <!-- Shown when the panel is collapsed: a strip on the right edge. -->
-  <button id="rail" class="rail" title="Show documents (Ctrl/Cmd+\)">
-    <span id="rail-count" class="rail-count" hidden></span>
-    <span class="rail-label">Documents</span>
-  </button>
+  <div class="rail">
+    <button id="rail-docs" class="rail-btn" title="Show documents (Ctrl/Cmd+1)">
+      <span id="rail-count" class="rail-count" hidden></span>
+      <span class="rail-label">Documents</span>
+    </button>
+    <button id="rail-scan" class="rail-btn" title="Show SmartScan (Ctrl/Cmd+2)">
+      <span class="rail-label">SmartScan</span>
+    </button>
+  </div>
 
   <header class="bar">
-    <h1>Documents</h1>
+    <nav class="tabs" role="tablist" aria-label="Side panel">
+      <button id="tab-docs" class="tab" role="tab">Documents <span id="tab-count" class="tab-count" hidden></span></button>
+      <button id="tab-scan" class="tab" role="tab">SmartScan</button>
+    </nav>
     <div class="bar-actions">
+      <button id="scan-reload" class="icon" title="Reload SmartScan" hidden>↻</button>
       <button id="settings" class="icon" title="Settings">⚙</button>
       <button id="close" class="icon" title="Collapse panel (Ctrl/Cmd+\)">⟩</button>
     </div>
   </header>
 
+  <section id="scan-wait" class="scan-wait" hidden>
+    <p>SmartScan signs in through 3PL Warehouse Manager. Open it once and SmartScan will load here.</p>
+    <button id="open-wms" class="primary">Open 3PL Warehouse Manager</button>
+  </section>
+
+  <main id="docs-pane" class="docs-pane">
   <ul id="list" class="doc-list" aria-label="Recent documents"></ul>
   <p id="empty" class="empty">Documents Extensiv opens in a new tab show up here: pick tickets, receipt tickets, packing slips, shipping labels and pallet IDs.</p>
 
@@ -34,6 +49,7 @@
     <p id="status" class="status"></p>
     <iframe id="preview" title="Document preview"></iframe>
   </section>
+  </main>
 
   <script src="panel.js"></script>
 </body>

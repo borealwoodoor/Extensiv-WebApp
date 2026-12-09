@@ -1,11 +1,12 @@
 // Captures documents that Extensiv opens in a new tab (pick tickets, receipt
 // tickets, packing slips, shipping labels, pallet IDs), classifies them,
 // keeps them for the side panel, and auto-prints when configured.
-const { app, BrowserWindow } = require('electron');
+const { app } = require('electron');
 const { EventEmitter } = require('events');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { pathToFileURL } = require('url');
 const { printPdf } = require('./printing');
 
 const MAX_DOCS = 50;
@@ -169,61 +170,35 @@ class DocumentManager extends EventEmitter {
       }
     }
 
-    // A printable HTML page served from a document host: render it to PDF.
-    if (contentType.includes('text/html') && this.#isDocumentHost(finalUrl)) {
-      try {
-        const bytes = await this.#renderHtmlToPdf(finalUrl);
-        await this.addPdf(bytes, { url: finalUrl, fileName: fileNameFrom('', finalUrl, '.pdf') });
-        return;
-      } catch (err) {
-        this.#log({ event: 'render-failed', url, error: String(err) });
-      }
-    }
-
     // Anything else (a normal Extensiv screen, help page...) opens in-app.
     openInApp?.(url);
   }
 
-  #isDocumentHost(url) {
-    const hosts = this.settings.get('documentHosts') || [];
-    if (!hosts.length) return false;
-    const host = new URL(url).hostname;
-    return hosts.some((h) => host === h || host.endsWith(`.${h}`));
-  }
-
   #watchDownloads() {
-    // Covers a CDN that serves the document as an attachment download.
-    this.session.on('will-download', (event, item) => {
-      const name = item.getFilename();
-      if (item.getMimeType() !== 'application/pdf' && !/\.pdf$/i.test(name)) return;
-      const savePath = path.join(this.dir, `dl-${Date.now()}-${safeName(name)}`);
+    // Downloads save straight to the Downloads folder (no dialog), like a
+    // browser. PDFs (e.g. order attachments) also show in the panel.
+    this.session.on('will-download', (_event, item) => {
+      const name = item.getFilename() || 'download';
+      const savePath = uniquePath(app.getPath('downloads'), name);
       item.setSavePath(savePath);
+      const isPdf = item.getMimeType() === 'application/pdf' || /\.pdf$/i.test(name);
       item.once('done', async (_e, state) => {
-        this.#log({ event: 'download', url: item.getURL(), state, name });
-        if (state !== 'completed') return;
-        const bytes = fs.readFileSync(savePath);
-        fs.rmSync(savePath, { force: true });
-        await this.addPdf(bytes, { url: item.getURL(), fileName: name });
+        this.#log({ event: 'download', url: item.getURL(), state, name, savePath, isPdf });
+        if (state !== 'completed' || !isPdf) return;
+        try {
+          const bytes = fs.readFileSync(savePath);
+          if (bytes.subarray(0, 5).toString() !== '%PDF-') return;
+          await this.addPdf(bytes, { url: item.getURL(), fileName: path.basename(savePath), forceType: 'attachment', savedPath: savePath });
+        } catch (err) {
+          this.#log({ event: 'download-capture-failed', name, error: String(err) });
+        }
       });
     });
   }
 
-  async #renderHtmlToPdf(url) {
-    const win = new BrowserWindow({
-      show: false,
-      webPreferences: { session: this.session, sandbox: true, contextIsolation: true },
-    });
-    try {
-      await win.loadURL(url);
-      return await win.webContents.printToPDF({ pageSize: 'Letter', printBackground: true });
-    } finally {
-      win.destroy();
-    }
-  }
-
   // --------------------------------------------------------------- documents
 
-  async addPdf(bytes, { url, fileName, pageUrl = '' }) {
+  async addPdf(bytes, { url, fileName, pageUrl = '', forceType = null, savedPath = null }) {
     const id = crypto.randomUUID();
     const filePath = path.join(this.dir, `${id}.pdf`);
     fs.writeFileSync(filePath, bytes);
@@ -234,8 +209,10 @@ class DocumentManager extends EventEmitter {
     // screen it came from are matched too.
     const hints = [info.title, info.subject, info.keywords, pageUrl].filter(Boolean).join(' ');
     if (!fileName) fileName = info.title ? `${safeName(info.title)}.pdf` : 'document.pdf';
-    const type = this.classify(`${url} ${hints}`, fileName, pageSize);
+    const type = forceType || this.classify(`${url} ${hints}`, fileName, pageSize);
     const typeCfg = this.settings.get('docTypes')[type];
+    // Attachments can be any size; trust the PDF over the type's default.
+    const media = forceType && pageSize ? pageSize.media : typeCfg.media;
     const doc = {
       id,
       url,
@@ -243,8 +220,9 @@ class DocumentManager extends EventEmitter {
       filePath,
       type,
       typeLabel: typeCfg.label,
-      media: typeCfg.media,
+      media,
       pageSize,
+      savedPath, // the user's own copy (Downloads), if any
       createdAt: Date.now(),
       status: 'new', // new | printing | printed | error
       error: null,
@@ -272,7 +250,7 @@ class DocumentManager extends EventEmitter {
     try { haystack = decodeURIComponent(haystack); } catch { /* keep raw */ }
 
     for (const [key, cfg] of Object.entries(types)) {
-      if (key.startsWith('other')) continue;
+      if (key.startsWith('other') || key === 'attachment') continue;
       if (media && cfg.media !== media) continue;
       const hit = (cfg.urlPatterns || []).some((p) => {
         try { return new RegExp(p, 'i').test(haystack); } catch { return false; }
@@ -332,7 +310,7 @@ class DocumentManager extends EventEmitter {
   }
 
   list() {
-    return this.docs.map(({ filePath, ...d }) => ({ ...d, fileUrl: `file://${filePath.replace(/\\/g, '/').replace(/^([A-Za-z]:)/, '/$1')}`, printer: this.printerFor(d) }));
+    return this.docs.map(({ filePath, ...d }) => ({ ...d, fileUrl: pathToFileURL(filePath).href, printer: this.printerFor(d) }));
   }
 
   // ---------------------------------------------------------------- helpers
@@ -396,6 +374,15 @@ function fileNameFrom(disposition, url, ext = '') {
   if (m) { try { return decodeURIComponent(m[1]); } catch { return m[1]; } }
   const base = path.basename(new URL(url).pathname) || 'document';
   return ext && !base.toLowerCase().endsWith(ext) ? base + ext : base;
+}
+
+// Downloads/name.pdf, or "name (1).pdf" etc. if taken.
+function uniquePath(dir, name) {
+  const ext = path.extname(name);
+  const base = path.basename(name, ext);
+  let candidate = path.join(dir, name);
+  for (let i = 1; fs.existsSync(candidate); i++) candidate = path.join(dir, `${base} (${i})${ext}`);
+  return candidate;
 }
 
 function safeName(name) {

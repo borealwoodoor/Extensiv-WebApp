@@ -3,13 +3,16 @@ let docs = [];
 let settings = null;
 let printers = [];
 let selectedId = null;
+let scannerReady = false;
 
 const STATUS_TEXT = { new: 'Not printed', printing: 'Printing…', printed: 'Printed', error: 'Print failed' };
 
 async function init() {
-  [docs, settings, printers] = await Promise.all([
-    window.desk.listDocs(), window.desk.getSettings(), window.desk.listPrinters(),
+  [docs, settings, printers, scannerReady] = await Promise.all([
+    window.desk.listDocs(), window.desk.getSettings(), window.desk.listPrinters(), window.desk.scannerReady(),
   ]);
+  window.desk.onScannerReady((ready) => { scannerReady = ready; render(); });
+  $('open-wms').onclick = () => window.desk.openWms();
   if (docs.length) selectedId = docs[0].id;
   render();
 
@@ -22,7 +25,11 @@ async function init() {
   window.desk.onSettingsChanged((s) => { settings = s; render(); });
 
   $('close').onclick = () => window.desk.togglePanel();
-  $('rail').onclick = () => window.desk.togglePanel();
+  $('rail-docs').onclick = () => window.desk.setTab('docs');
+  $('rail-scan').onclick = () => window.desk.setTab('scan');
+  $('tab-docs').onclick = () => window.desk.setTab('docs');
+  $('tab-scan').onclick = () => window.desk.setTab('scan');
+  $('scan-reload').onclick = () => window.desk.reloadScanner();
   $('settings').onclick = () => window.desk.openSettings();
   $('print').onclick = () => {
     const value = $('printer').value;
@@ -33,11 +40,23 @@ async function init() {
 }
 
 function render() {
+  document.documentElement.dataset.theme = settings.darkMode ? 'dark' : 'light';
   document.body.classList.toggle('collapsed', !settings.panelOpen);
   const waiting = docs.filter((d) => d.status === 'new' || d.status === 'error').length;
-  $('rail-count').hidden = waiting === 0;
-  $('rail-count').textContent = waiting;
-  $('rail').title = `${waiting ? `${waiting} not printed. ` : ''}Show documents (Ctrl/Cmd+\\)`;
+  for (const id of ['rail-count', 'tab-count']) {
+    $(id).hidden = waiting === 0;
+    $(id).textContent = waiting;
+  }
+  $('rail-docs').title = `${waiting ? `${waiting} not printed. ` : ''}Show documents (Ctrl/Cmd+1)`;
+
+  // Tabs. The SmartScan page itself is a separate view the app lays over the
+  // area below this header; here we only hide the documents pane.
+  const scan = settings.panelTab === 'scan';
+  $('tab-docs').setAttribute('aria-selected', String(!scan));
+  $('tab-scan').setAttribute('aria-selected', String(scan));
+  $('docs-pane').hidden = scan;
+  $('scan-wait').hidden = !scan || scannerReady;
+  $('scan-reload').hidden = !scan || !scannerReady;
 
   const list = $('list');
   list.replaceChildren(...docs.map(renderItem));
@@ -54,7 +73,7 @@ function render() {
   // Printer dropdown, keeping a manual choice while the same doc stays selected
   const prev = $('printer').dataset.docId === doc.id ? $('printer').value : '__auto__';
   $('printer').replaceChildren(
-    option('__auto__', `Default: ${doc.printer || 'System default'}`, prev === '__auto__'),
+    option('__auto__', `${doc.printer || 'System default'} (default)`, prev === '__auto__'),
     ...printers.map((p) => option(p.name, p.displayName, prev === p.name)),
   );
   $('printer').dataset.docId = doc.id;
@@ -68,7 +87,8 @@ function render() {
     : doc.status === 'error' ? `Print failed: ${doc.error}`
     : STATUS_TEXT[doc.status];
 
-  const src = `${doc.fileUrl}#view=FitH`;
+  // Display only: hide Chromium's PDF toolbar (the panel has its own Print).
+  const src = `${doc.fileUrl}#toolbar=0&navpanes=0&view=Fit`;
   if ($('preview').dataset.src !== src) {
     $('preview').src = src;
     $('preview').dataset.src = src;

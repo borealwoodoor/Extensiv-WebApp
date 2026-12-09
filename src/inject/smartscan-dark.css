@@ -1,0 +1,20 @@
+/* SmartScan dark mode (follows the app's Dark Mode toggle). Same approach as
+   the WMS theme: invert the page, then invert the colored buttons back so
+   they keep their real teal/green/orange/blue with white text. */
+html {
+    background: #fff !important; /* inverted below, so the page edge is dark */
+    filter: invert(0.92) hue-rotate(180deg) !important;
+}
+/* (Not the header icons or dropdown pickers: those have no color of their own.) */
+a.ui-btn:not(.header-buttons):not(.hamburger-button-icon):not(.ui-select .ui-btn),
+button,
+input[type="button"],
+input[type="submit"],
+img {
+    filter: invert(1) hue-rotate(180deg) !important;
+}
+/* Inverted drop shadows turn into a light glow. */
+* {
+    box-shadow: none !important;
+    text-shadow: none !important;
+}

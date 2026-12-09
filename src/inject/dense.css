@@ -32,3 +32,78 @@
     left: 50% !important;
     transform: translateX(-50%) !important;
 }
+
+/* Search-filter column (Find Orders, Find Receipts, ...): Extensiv fixes it at
+   425px and sizes the boxes to their content. Let the boxes fill the column,
+   and take the column width from --extdesk-filter-width, which the drag
+   handle on its right edge sets (extensiv.js). Only while expanded, so the
+   collapse button keeps working. */
+.new-layout-grid-filter-wrapper.expandFilter > .new-layout-filter-wrapper {
+    width: var(--extdesk-filter-width, 425px) !important;
+    flex: none !important;
+}
+.new-layout-grid-filter-wrapper.expandFilter > .new-layout-filter-wrapper > [class*="-search-filter"] {
+    display: flex !important;
+    width: 100% !important;
+}
+.extdesk-filter-resizer {
+    position: absolute;
+    top: 0;
+    right: -3px;
+    bottom: 0;
+    width: 7px;
+    cursor: col-resize;
+    z-index: 5;
+}
+.extdesk-filter-resizer:hover,
+.extdesk-filter-resizer.dragging {
+    background: rgba(15, 138, 138, 0.35);
+}
+.new-layout-grid-filter-wrapper:not(.expandFilter) .extdesk-filter-resizer {
+    display: none;
+}
+
+/* ---- Top bar (app.extensiv.com header) ---------------------------------- */
+
+/* Our logo on the home button instead of Extensiv's. The bar is always dark,
+   so it is drawn white, like the Extensiv logo it replaces. */
+#root-app header [class*="leftContainerLogo"] {
+    display: flex !important;
+    align-items: center;
+    align-self: stretch;
+    height: 64px; /* the bar's height, so the logo sits on its midline */
+}
+#root-app header [class*="leftContainerLogo"] img {
+    content: url("img/dakotawarehouse.png");
+    display: block;
+    box-sizing: content-box !important;
+    height: 36px !important;
+    width: auto !important;
+    padding: 0 !important;
+    margin: 0 8px 0 16px;
+    filter: brightness(0) invert(1);
+}
+
+/* Facility picker: there's only one facility, so it's just taking up room. */
+#root-app header .org-selection {
+    display: none !important;
+}
+
+/* Support chat: Extensiv's sf-chat.css pins it 500px from the left, which
+   put it after the (now hidden) facility picker. Anchor it to the right
+   instead, just before the header's own icons. It shows a placeholder
+   button first, then swaps in the chat frame (minimized, 62x62); both get
+   the same centre so the swap doesn't jump. The open chat is left alone. */
+#embedded-messaging #embeddedMessagingConversationButton {
+    left: auto !important;
+    right: 278px !important;
+    /* Places the chat glyph (which sits low in its 56px button) on the same
+       line as the header's icons, whose centre is 30.7px down. */
+    top: 1px !important;
+    bottom: auto !important;
+}
+#embedded-messaging iframe#embeddedMessagingFrame.isMinimized {
+    left: auto !important;
+    right: 275px !important;
+    top: -2px !important; /* same glyph line as the button above */
+}

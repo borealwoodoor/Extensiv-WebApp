@@ -1,4 +1,4 @@
-# Extensiv Desk
+# DW Extensiv Integration
 
 A dedicated desktop app (Electron) for Extensiv. It loads the live site, keeps
 everything in one window, and adds:
@@ -13,6 +13,21 @@ everything in one window, and adds:
   Stylus styles, applied in every frame including the WMS iframe.
 - **Anchored grids**: order/receipt grids stretch to the bottom of the window
   instead of a fixed height.
+- **Resizable search filters**: drag the right edge of the Find Orders /
+  Find Receipts filter column to widen it (double-click to reset); the
+  filter boxes stretch to fill it. The width is remembered.
+- **Dakota Warehouse branding**: our logo replaces Extensiv's on the top-bar
+  home button, and the single-facility picker beside it is hidden
+  (`src/inject/dense.css`; images in `src/inject/img/`).
+- **Smooth window resizing**: Extensiv's screens hold their size while you
+  drag the window edge and snap to the new size when you let go.
+- **SmartScan in the side panel**: a SmartScan tab next to Documents runs
+  Extensiv's scanner app (`3w.extensiv.com/scannerapp/`) beside the main
+  screen, with the same login. It stays loaded when you switch tabs, and what
+  it prints lands in Documents. It signs in through 3PL Warehouse Manager, so
+  it waits until that has loaded once. Ctrl/Cmd+1 / 2 switch tabs. Its
+  scan-gun-only header controls are trimmed (`src/inject/smartscan.css`) and
+  it follows Dark Mode (`src/inject/smartscan-dark.css`).
 - **Userscripts**: your own JavaScript, run in Extensiv pages.
 
 Runs on macOS and Windows.
