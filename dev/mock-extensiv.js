@@ -6,6 +6,7 @@
 //              the two ways Extensiv might do it: a blank tab that is pointed at
 //              the CDN once the document is ready, or window.open(cdnUrl) directly.
 // /cdn/*.pdf   generated PDFs: Letter for tickets/slips, 4x6 for labels/pallet IDs.
+// /WebUI/Shared/GlobalServices/GetCustomerFacilityList  the WMS's customer list
 // /api/report  stand-in for the reports worker (Quick Reports). Set Settings ›
 //              Quick Reports › Reports worker to http://localhost:4810 and the
 //              key to "mock-report-key-0123456789abcdef0123". It also tries to load a remote image and
@@ -116,24 +117,41 @@ http.createServer((req, res) => {
     res.end(body);
     return;
   }
+  if (url.pathname === '/WebUI/Shared/GlobalServices/GetCustomerFacilityList') {
+    // Warehouse Manager's customer list (the real one has more per customer).
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ customers: [
+      { id: 19, name: 'At Home Design', defaultFacility: 1, facilities: [1], options: {} },
+      { id: 8, name: 'Socius', defaultFacility: 1, facilities: [1], options: {} },
+      { id: 1129, name: '3D Security', defaultFacility: 1, facilities: [1], options: {} },
+      { id: 'bad', name: 'dropped: not a number' },
+    ], facilities: { 1: { id: 1, name: 'Mock Warehouse' } } }));
+    return;
+  }
   if (url.pathname === '/api/report') {
     if (req.headers.authorization !== 'Bearer mock-report-key-0123456789abcdef0123') {
       res.writeHead(401, { 'Content-Type': 'application/json' }).end('{"error":"Unauthorized"}');
       return;
     }
     const q = url.searchParams;
-    const isLabel = q.get('report') === 'mu-label';
-    if (!isLabel && q.get('number') === '404') {
-      res.writeHead(404, { 'Content-Type': 'application/json' }).end('{"error":"Extensiv has no transaction 404."}');
-      return;
-    }
+    const report = q.get('report');
+    const fail = (status, error) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error }));
+    const isLabel = report === 'mu-label';
+    if (['view-transaction', 'receipt-putaway'].includes(report) && q.get('number') === '404') return fail(404, `Extensiv has no ${report === 'view-transaction' ? 'transaction' : 'receipt'} 404.`);
+    if (report === 'stock-status' && q.get('customer') === '404') return fail(404, 'Nothing on hand for this customer.');
+    if (report === 'item-activity' && q.get('value') === '404') return fail(404, `No receipt has ${q.get('by')} 404.`);
+    if (!['view-transaction', 'mu-label', 'stock-status', 'item-activity', 'receipt-putaway'].includes(report)) return fail(400, 'Unknown report.');
     const count = isLabel ? Math.max(1, Number(q.get('to') || q.get('from')) - Number(q.get('from')) + 1) : 0;
-    const size = isLabel ? (q.get('portrait') === '1' ? '4in 6in' : '6in 4in') : 'letter portrait';
+    const size = isLabel ? (q.get('portrait') === '1' ? '4in 6in' : '6in 4in')
+      : ['stock-status', 'item-activity'].includes(report) ? 'letter landscape' : 'letter portrait';
+    const located = report === 'receipt-putaway' ? (Number(q.get('number')) % 2 ? '0' : '1') : null; // odd receipts have a pallet not located
+    const title = report === 'stock-status' ? `Stock Status Mock &amp; Co ${q.get('customer')}` : 'Mock report';
     const sheets = isLabel
       ? Array.from({ length: Math.min(count, 20) }, (_, i) => `<section style="page-break-after:always"><h1>MU ${Number(q.get('from')) + i}</h1><p>serials: ${q.get('serials') === '1'}</p></section>`).join('')
-      : `<h1>Transaction Summary ${q.get('number')}</h1><p>billing: ${q.get('billing') !== '0'}</p>`;
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...(isLabel ? { 'X-Labels': String(count) } : {}) });
-    res.end(`<!doctype html><html><head><title>Mock report</title><style>@page { size: ${size}; margin: 0.25in; } body { font: 14pt sans-serif; }</style></head><body>
+      : `<h1>${report}</h1><pre>${[...q].map(([k, v]) => `${k}=${v.replace(/[<&]/g, '')}`).join('\n')}</pre>`;
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8',
+      ...(isLabel ? { 'X-Labels': String(count) } : {}), ...(located ? { 'X-All-Located': located } : {}) });
+    res.end(`<!doctype html><html><head><title>${title}</title><style>@page { size: ${size}; margin: 0.25in; } body { font: 14pt sans-serif; }</style></head><body>
 ${sheets}
 <img src="http://localhost:${PORT}/tracker.png" alt="">
 <p id="js">scripts are off</p><script>document.getElementById('js').textContent = 'SCRIPT RAN (should not)';</script>

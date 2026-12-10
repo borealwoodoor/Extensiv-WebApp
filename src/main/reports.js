@@ -19,22 +19,58 @@ const crypto = require('crypto');
 
 const KEY_FILE = () => path.join(app.getPath('userData'), 'report-key.bin');
 
-// The reports the worker makes, what they need, and how they file.
+// The reports the worker makes (its api/report.js), what each one takes, and
+// how it files. Only these parameters go to the worker, and only in these
+// shapes; `need` names the ones that must be there.
+const NUMBER = /^\d{1,12}$/;
+const CUSTOMER = /^\d{1,12}$/;
+const TEXT = /^[^\x00-\x1f\x7f]{1,64}$/; // a Pallet ID, lot or serial: any printable text
+
 const REPORTS = {
-  'view-transaction': { label: 'Transaction Summary', docType: 'transactionSummary' },
-  'mu-label': { label: 'MU Label', docType: 'muLabel' },
+  'view-transaction': {
+    label: 'Transaction Summary', docType: 'transactionSummary',
+    params: { number: NUMBER, billing: /^0$/ },
+    need: { number: 'Enter a Transaction #.' },
+    name: (q) => `Transaction ${q.get('number')}`,
+  },
+  'mu-label': {
+    label: 'MU Label', docType: 'muLabel',
+    params: { from: /^\d{1,20}$/, to: /^\d{1,20}$/, serials: /^1$/, portrait: /^1$/ },
+    need: { from: 'Enter an MU label #.' },
+    name: (q) => `MU Label ${q.get('from')}${q.get('to') ? `-${q.get('to')}` : ''}`,
+  },
+  'stock-status': {
+    label: 'Stock Status', docType: 'stockStatus',
+    params: { customer: CUSTOMER, details: /^1$/ },
+    need: { customer: 'Choose a customer.' },
+    name: (q, title) => title || `Stock Status customer ${q.get('customer')}`,
+  },
+  'item-activity': {
+    label: 'Pallet History', docType: 'palletHistory',
+    params: { by: /^(pallet|lot|serial|receipt)$/, value: TEXT, customer: CUSTOMER, since: /^\d{4}-\d{2}-\d{2}$/ },
+    need: { by: 'Choose what to search by.', value: 'Enter what to search for.' },
+    check(q) {
+      if (q.get('by') === 'receipt') {
+        if (!NUMBER.test(q.get('value'))) throw new Error('A receipt Trans # is numbers only.');
+        q.delete('customer'); // the receipt says whose it is
+        q.delete('since');
+      } else if (!q.has('customer')) {
+        throw new Error('Choose a customer.');
+      }
+    },
+    name: (q) => `Pallet History ${q.get('by') === 'receipt' ? 'Receipt ' : ''}${q.get('value')}`,
+  },
+  'receipt-putaway': {
+    label: 'Receipt Putaway', docType: 'receiptPutaway',
+    params: { number: NUMBER },
+    need: { number: 'Enter a receipt Trans #.' },
+    name: (q) => `Receipt Putaway ${q.get('number')}`,
+  },
 };
 
-// Only these go to the worker, and only in these shapes (the same as the
-// Dakota app's /api/extensiv/report).
-const PARAMS = {
-  report: /^(view-transaction|mu-label)$/,
-  number: /^\d{1,12}$/,
-  billing: /^0$/,
-  from: /^\d{1,20}$/,
-  to: /^\d{1,20}$/,
-  serials: /^1$/,
-  portrait: /^1$/,
+const FIELD_NAMES = {
+  number: 'Transaction #', customer: 'Customer ID', value: 'search value', since: '“Received since” date',
+  from: 'MU label #', to: 'MU label #',
 };
 
 // ------------------------------------------------------------------ the key
@@ -65,24 +101,66 @@ function readKey() {
   }
 }
 
+// ------------------------------------------------------------ customers
+// The customer picker's list, as Warehouse Manager itself loads it (see
+// src/preload/extensiv.js). Kept on disk so the picker works before the WMS
+// has loaded. Only ids and names; the page's data is checked, never trusted.
+
+const CUSTOMERS_FILE = () => path.join(app.getPath('userData'), 'customers.json');
+let customers = null;
+
+function listCustomers() {
+  if (!customers) {
+    try { customers = cleanCustomers(JSON.parse(fs.readFileSync(CUSTOMERS_FILE(), 'utf8')).customers); } catch { customers = []; }
+  }
+  return customers;
+}
+
+/** Store a new list from the WMS; returns true if it changed. */
+function saveCustomers(given) {
+  const list = cleanCustomers(given);
+  if (!list.length) return false;
+  if (JSON.stringify(list) === JSON.stringify(listCustomers())) return false;
+  customers = list;
+  fs.mkdirSync(path.dirname(CUSTOMERS_FILE()), { recursive: true });
+  fs.writeFileSync(CUSTOMERS_FILE(), JSON.stringify({ updated: new Date().toISOString(), customers: list }, null, 1));
+  return true;
+}
+
+function cleanCustomers(given) {
+  if (!Array.isArray(given)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const c of given.slice(0, 5000)) {
+    const id = Number(c?.id);
+    const name = String(c?.name ?? '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 120);
+    if (!Number.isSafeInteger(id) || id < 1 || !name || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+}
+
 // --------------------------------------------------------------- a report
 
 /**
  * Ask the worker for a report and return it as PDF bytes.
- * @returns {Promise<{ pdf: Buffer, fileName: string, docType: string, labels: number|null }>}
+ * @returns {Promise<{ pdf: Buffer, fileName: string, docType: string, labels: number|null, allLocated: boolean|null }>}
  */
 async function makeReport(baseUrl, given) {
-  const query = new URLSearchParams();
-  for (const [name, shape] of Object.entries(PARAMS)) {
+  const report = Object.hasOwn(REPORTS, String(given?.report ?? '')) ? REPORTS[given.report] : null;
+  if (!report) throw new Error('Choose a report.');
+  const query = new URLSearchParams({ report: given.report });
+  for (const [name, shape] of Object.entries(report.params)) {
     const value = String(given?.[name] ?? '').trim();
     if (!value) continue;
-    if (!shape.test(value)) throw new Error(`That ${name === 'number' ? 'Transaction #' : name} isn’t valid.`);
+    if (!shape.test(value)) throw new Error(`That ${FIELD_NAMES[name] || name} isn’t valid.`);
     query.set(name, value);
   }
-  const report = REPORTS[query.get('report')];
-  if (!report) throw new Error('Choose a report.');
-  if (query.get('report') === 'view-transaction' && !query.has('number')) throw new Error('Enter a Transaction #.');
-  if (query.get('report') === 'mu-label' && !query.has('from')) throw new Error('Enter an MU label #.');
+  for (const [name, message] of Object.entries(report.need || {})) {
+    if (!query.has(name)) throw new Error(message);
+  }
+  report.check?.(query);
 
   const key = readKey();
   if (!key) {
@@ -108,16 +186,28 @@ async function makeReport(baseUrl, given) {
   }
   const html = await res.text();
   const labels = Number(res.headers.get('X-Labels')) || null;
+  const located = res.headers.get('X-All-Located'); // Receipt Putaway: '1' or '0'
+  const allLocated = located === '1' ? true : located === '0' ? false : null;
   const pdf = await htmlToPdf(html);
 
-  const name = query.get('report') === 'view-transaction'
-    ? `Transaction ${query.get('number')}`
-    : `MU Label ${query.get('from')}${query.get('to') ? `-${query.get('to')}` : ''}`;
-  return { pdf, fileName: `${name}.pdf`, docType: report.docType, labels };
+  const name = fileSafe(report.name(query, pageTitle(html))) || report.label;
+  return { pdf, fileName: `${name}.pdf`, docType: report.docType, labels, allLocated };
+}
+
+// The worker's <title> (Stock Status names the customer there).
+function pageTitle(html) {
+  const m = /<title>([^<]{1,120})<\/title>/i.exec(html);
+  if (!m) return '';
+  return m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+}
+
+function fileSafe(name) {
+  return String(name).replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 100);
 }
 
 // Render untrusted HTML to a PDF, sized by the page's own @page rule
-// (letter for the Transaction Summary, 4x6 for MU labels).
+// (letter for the summaries, landscape letter for Stock Status and Pallet
+// History, 4x6 for MU labels).
 let renderSession;
 async function htmlToPdf(html) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-report-'));
@@ -149,4 +239,4 @@ async function htmlToPdf(html) {
   }
 }
 
-module.exports = { REPORTS, hasKey, setKey, clearKey, makeReport };
+module.exports = { REPORTS, hasKey, setKey, clearKey, makeReport, listCustomers, saveCustomers };

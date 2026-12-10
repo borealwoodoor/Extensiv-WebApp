@@ -411,13 +411,25 @@ ipcMain.handle('reports:clear-key', (e) => {
   sendToPanels('reports:key-changed', false);
   return { ok: true };
 });
+ipcMain.handle('reports:customers', () => reports.listCustomers());
+// From the Warehouse Manager frame (src/preload/extensiv.js), and only from it.
+ipcMain.on('extdesk:customers', (event, list) => {
+  let url;
+  try { url = new URL(event.senderFrame?.url || ''); } catch { return; }
+  if (!isExtensivUrl(url.href) || !url.pathname.toLowerCase().startsWith('/smartui')) return;
+  try {
+    if (reports.saveCustomers(list)) sendToPanels('reports:customers', reports.listCustomers());
+  } catch (err) {
+    console.error('Could not save the customer list:', err);
+  }
+});
 ipcMain.handle('reports:run', async (_e, params) => {
   try {
     const made = await reports.makeReport(settings.get('reportsUrl'), params);
     const doc = await docs.addPdf(made.pdf, {
       url: `report:${params.report}`, fileName: made.fileName, forceType: made.docType,
     });
-    return { id: doc.id, labels: made.labels };
+    return { id: doc.id, labels: made.labels, allLocated: made.allLocated };
   } catch (err) {
     return { error: err.message || String(err) };
   }
