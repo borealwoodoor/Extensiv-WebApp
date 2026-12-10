@@ -2,6 +2,8 @@ const $ = (id) => document.getElementById(id);
 let settings;
 let printers = [];
 let savedTimer;
+// Document types made from the Quick Reports tab (never matched by URL).
+const REPORT_TYPES = ['transactionSummary', 'muLabel', 'stockStatus', 'palletHistory', 'receiptPutaway'];
 
 async function init() {
   [settings, printers] = await Promise.all([window.desk.getSettings(), window.desk.listPrinters()]);
@@ -102,7 +104,7 @@ function render() {
     const input = document.createElement('input');
     input.type = 'text';
     input.value = (t.urlPatterns || []).join(', ');
-    const fromReports = key === 'transactionSummary' || key === 'muLabel';
+    const fromReports = REPORT_TYPES.includes(key);
     const fixed = key.startsWith('other') || key === 'attachment' || fromReports;
     input.placeholder = key === 'attachment' ? '(PDFs you download)' : fromReports ? '(Quick Reports)' : fixed ? '(fallback: matches by page size)' : '';
     input.disabled = fixed;

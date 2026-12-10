@@ -51,6 +51,9 @@
         <select id="r-report">
           <option value="view-transaction">Transaction Summary</option>
           <option value="mu-label">MU Label (4×6)</option>
+          <option value="stock-status">Stock Status</option>
+          <option value="item-activity">Pallet History</option>
+          <option value="receipt-putaway">Receipt Putaway</option>
         </select>
       </label>
 
@@ -75,6 +78,50 @@
         </div>
         <label class="r-check"><input type="checkbox" id="r-serials"> Serial numbers</label>
         <label class="r-check"><input type="checkbox" id="r-portrait"> Portrait</label>
+      </div>
+
+      <div id="r-ia" class="r-group" hidden>
+        <div class="r-row">
+          <label class="r-field">
+            <span>Search by</span>
+            <select id="r-by">
+              <option value="pallet">Pallet ID</option>
+              <option value="lot">Lot #</option>
+              <option value="serial">Serial #</option>
+              <option value="receipt">Receipt Trans #</option>
+            </select>
+          </label>
+          <label class="r-field">
+            <span id="r-value-label">Pallet ID</span>
+            <input type="text" id="r-value" maxlength="64">
+          </label>
+        </div>
+      </div>
+
+      <div id="r-cust" class="r-group" hidden>
+        <div class="r-row">
+          <label class="r-field">
+            <span>Customer</span>
+            <select id="r-customer-list" hidden></select>
+            <input type="text" id="r-customer" inputmode="numeric" pattern="\d{1,12}" placeholder="Customer ID, e.g. 8"
+              title="Open 3PL Warehouse Manager once to get the customer list">
+          </label>
+          <label id="r-since-field" class="r-field">
+            <span>Received since</span>
+            <input type="date" id="r-since" title="Leave empty for the last year">
+          </label>
+        </div>
+      </div>
+
+      <div id="r-ss" class="r-group" hidden>
+        <label class="r-check"><input type="checkbox" id="r-details"> Show each line</label>
+      </div>
+
+      <div id="r-rp" class="r-group" hidden>
+        <label class="r-field">
+          <span>Receipt Trans #</span>
+          <input type="text" id="r-receipt" inputmode="numeric" pattern="\d{1,12}" placeholder="e.g. 101704">
+        </label>
       </div>
 
       <div class="r-actions">

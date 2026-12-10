@@ -141,6 +141,23 @@ if (init && init.isExtensiv) {
     scheduleResizers();
   });
 
+  // ------------------------------------------------ customers for Quick Reports
+  // Warehouse Manager loads its customer list from this endpoint with the
+  // person's own sign-in. Read it once per WMS load and hand only each
+  // customer's id and name to the app, for the Quick Reports customer picker.
+  if (window !== window.top && location.pathname.toLowerCase().startsWith('/smartui')) {
+    window.addEventListener('DOMContentLoaded', async () => {
+      try {
+        const res = await fetch('/WebUI/Shared/GlobalServices/GetCustomerFacilityList?active=true', { credentials: 'include' });
+        if (!res.ok) return;
+        const body = await res.json();
+        const list = (Array.isArray(body?.customers) ? body.customers : [])
+          .map((c) => ({ id: c?.id, name: c?.name }));
+        if (list.length) ipcRenderer.send('extdesk:customers', list);
+      } catch { /* not signed in yet, or Extensiv changed: the panel keeps its last list */ }
+    });
+  }
+
   // --------------------------------------------------------- userscripts
   // Files from the app's userscripts folder whose @match fits this frame.
   window.addEventListener('DOMContentLoaded', () => {

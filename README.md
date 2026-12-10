@@ -78,8 +78,23 @@ guesses. To tune them:
 ## Quick Reports
 
 The third side-panel tab (Ctrl/Cmd+3) makes the Dakota app's Reports:
-**Transaction Summary** (any Transaction #, optionally without billing) and
-**MU Label** (4×6 pallet labels, one or a From–To range). The Extensiv worker
+
+- **Transaction Summary**: any Transaction #, optionally without billing.
+- **MU Label**: 4×6 pallet labels, one or a From–To range.
+- **Stock Status**: what one customer has on hand (by Extensiv customer ID),
+  optionally line by line. Landscape letter.
+- **Pallet History**: the receipt that brought a pallet in and the orders that
+  took it out, found by Pallet ID, lot or serial (with the customer ID and an
+  optional "received since" date, a year back by default) or by receipt.
+  Landscape letter.
+- **Receipt Putaway**: whether every pallet on a receipt has been located, and
+  where. The tab says straight away if any isn't.
+
+The customer picker lists the customers Warehouse Manager itself loads
+(`GetCustomerFacilityList`, with your own sign-in), read each time the WMS
+opens and kept in `customers.json` in the app's data folder. Until the WMS has
+been opened once, it's a box for the Customer ID instead. The last customer is
+remembered on each computer. The Extensiv worker
 (`dkta-extensiv-worker`, `/api/report`) builds each one; the app turns it into
 a PDF that shows in the tab and in Documents, and prints like any other
 document. Settings › Document types has a row for each, for auto-print and the

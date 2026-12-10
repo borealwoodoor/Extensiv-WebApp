@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('desk', {
   setReportKey: (value) => ipcRenderer.invoke('reports:set-key', value),
   clearReportKey: () => ipcRenderer.invoke('reports:clear-key'),
   onReportKeyChanged: on('reports:key-changed'),
+  reportCustomers: () => ipcRenderer.invoke('reports:customers'),
+  onReportCustomers: on('reports:customers'),
   openSettings: () => ipcRenderer.invoke('settings:open'),
   relaunch: () => ipcRenderer.invoke('app:relaunch'),
   gpuStatus: () => ipcRenderer.invoke('app:gpu'),

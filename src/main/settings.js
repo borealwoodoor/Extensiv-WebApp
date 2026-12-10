@@ -24,6 +24,9 @@ const DEFAULT_DOC_TYPES = {
   // Made from the Quick Reports tab (never matched by URL).
   transactionSummary: { label: 'Transaction Summary', media: 'letter', autoPrint: false, showInPanel: true, printer: '', urlPatterns: [] },
   muLabel:       { label: 'MU Label',       media: 'label4x6', autoPrint: false, showInPanel: true, printer: '', urlPatterns: [] },
+  stockStatus:   { label: 'Stock Status',   media: 'letter',   autoPrint: false, showInPanel: true, printer: '', urlPatterns: [] },
+  palletHistory: { label: 'Pallet History', media: 'letter',   autoPrint: false, showInPanel: true, printer: '', urlPatterns: [] },
+  receiptPutaway: { label: 'Receipt Putaway', media: 'letter', autoPrint: false, showInPanel: true, printer: '', urlPatterns: [] },
 };
 
 const DEFAULTS = {

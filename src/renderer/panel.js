@@ -7,6 +7,7 @@ let scannerReady = false;
 let reportKeySet = false;
 let reportDocId = null; // the last report made here, shown in the Quick Reports tab
 let reportBusy = false;
+let customers = []; // [{ id, name }] from Warehouse Manager, sorted by name
 
 const STATUS_TEXT = { new: 'Not printed', printing: 'Printing…', printed: 'Printed', error: 'Print failed' };
 
@@ -112,14 +113,19 @@ function render() {
 function initReports() {
   $('r-open-settings').onclick = () => window.desk.openSettings();
   $('r-report').onchange = () => renderReports();
+  $('r-by').onchange = () => renderReports();
+  let saved = '';
+  try { saved = localStorage.getItem('reports.customer') || ''; } catch { /* no storage */ }
+  $('r-customer').value = saved;
+  window.desk.reportCustomers().then((list) => setCustomers(list, saved));
+  window.desk.onReportCustomers((list) => setCustomers(list, customerValue()));
   $('r-form').onsubmit = async (e) => {
     e.preventDefault();
     if (reportBusy) return;
-    const report = $('r-report').value;
-    const params = report === 'view-transaction'
-      ? { report, number: $('r-number').value.trim(), billing: $('r-nobilling').checked ? '0' : '' }
-      : { report, from: $('r-from').value.trim(), to: $('r-to').value.trim(),
-          serials: $('r-serials').checked ? '1' : '', portrait: $('r-portrait').checked ? '1' : '' };
+    const params = reportParams($('r-report').value);
+    if (params.customer) {
+      try { localStorage.setItem('reports.customer', params.customer); } catch { /* no storage */ }
+    }
     reportBusy = true;
     setReportStatus('Making the report…', 'busy');
     renderReports();
@@ -129,7 +135,11 @@ function initReports() {
       setReportStatus(out.error, 'error');
     } else {
       reportDocId = out.id;
-      setReportStatus(out.labels ? `${out.labels} label${out.labels === 1 ? '' : 's'}. Also in Documents.` : 'Done. Also in Documents.', 'printed');
+      const lead = out.labels ? `${out.labels} label${out.labels === 1 ? '' : 's'}.`
+        : out.allLocated === true ? 'Every pallet is located.'
+        : out.allLocated === false ? 'Some pallets aren’t located.'
+        : 'Done.';
+      setReportStatus(`${lead} Also in Documents.`, out.allLocated === false ? 'error' : 'printed');
     }
     renderReports();
   };
@@ -139,15 +149,63 @@ function initReports() {
   };
 }
 
+// The customer list from Warehouse Manager makes the Customer field a
+// dropdown; until there is one, it's a box for the Customer ID.
+function setCustomers(list, keep) {
+  customers = Array.isArray(list) ? list : [];
+  const sel = $('r-customer-list');
+  const known = customers.some((c) => String(c.id) === String(keep));
+  sel.replaceChildren(
+    option('', 'Choose a customer…', !known),
+    ...customers.map((c) => option(String(c.id), c.name, String(c.id) === String(keep))),
+  );
+  sel.hidden = !customers.length;
+  $('r-customer').hidden = customers.length > 0;
+  if (!customers.length) $('r-customer').value = keep || '';
+}
+
+function customerValue() {
+  return customers.length ? $('r-customer-list').value : $('r-customer').value.trim();
+}
+
+// What each report sends (main checks the shapes again before the worker).
+function reportParams(report) {
+  const v = (id) => (id === 'r-customer' ? customerValue() : $(id).value.trim());
+  const on = (id, value) => ($(id).checked ? value : '');
+  switch (report) {
+    case 'view-transaction': return { report, number: v('r-number'), billing: on('r-nobilling', '0') };
+    case 'mu-label': return { report, from: v('r-from'), to: v('r-to'), serials: on('r-serials', '1'), portrait: on('r-portrait', '1') };
+    case 'stock-status': return { report, customer: v('r-customer'), details: on('r-details', '1') };
+    case 'item-activity': {
+      const by = $('r-by').value;
+      return by === 'receipt'
+        ? { report, by, value: v('r-value') }
+        : { report, by, value: v('r-value'), customer: v('r-customer'), since: v('r-since') };
+    }
+    case 'receipt-putaway': return { report, number: v('r-receipt') };
+    default: return { report };
+  }
+}
+
+const SEARCH_BY = { pallet: 'Pallet ID', lot: 'Lot #', serial: 'Serial #', receipt: 'Receipt Trans #' };
+
 function setReportStatus(text, kind) {
   $('r-status').textContent = text;
   $('r-status').className = `status ${kind || ''}`;
 }
 
 function renderReports() {
-  const mu = $('r-report').value === 'mu-label';
-  $('r-vt').hidden = mu;
-  $('r-mu').hidden = !mu;
+  const report = $('r-report').value;
+  const byReceipt = $('r-by').value === 'receipt';
+  $('r-vt').hidden = report !== 'view-transaction';
+  $('r-mu').hidden = report !== 'mu-label';
+  $('r-ss').hidden = report !== 'stock-status';
+  $('r-ia').hidden = report !== 'item-activity';
+  $('r-rp').hidden = report !== 'receipt-putaway';
+  $('r-cust').hidden = !(report === 'stock-status' || (report === 'item-activity' && !byReceipt));
+  $('r-since-field').hidden = report !== 'item-activity';
+  $('r-value-label').textContent = SEARCH_BY[$('r-by').value];
+  $('r-value').inputMode = byReceipt ? 'numeric' : 'text';
   $('r-setup').hidden = reportKeySet;
   $('r-form').hidden = !reportKeySet;
   $('r-run').disabled = reportBusy;
