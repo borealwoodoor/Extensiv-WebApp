@@ -54,11 +54,16 @@ body.panel { height: 100vh; display: flex; flex-direction: column; border-left: 
 /* Height must match PANEL_HEADER in main.js (SmartScan sits below it). */
 .bar { display: flex; align-items: stretch; justify-content: space-between; height: 44px; flex: none; padding: 0 6px 0 4px; border-bottom: 1px solid var(--border); }
 .bar-actions { display: flex; align-items: center; }
-.tabs { display: flex; gap: 2px; }
+/* One fixed look on every tab: labels never wrap or squeeze. If the panel is
+   too narrow for all of them, the tab row scrolls sideways instead. */
+.tabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.bar-actions { flex: none; }
+.invisible { visibility: hidden; pointer-events: none; }
 .tab {
   border: 0; border-radius: 0; background: transparent; color: var(--muted);
   font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em;
-  padding: 0 10px; border-bottom: 2px solid transparent; display: inline-flex; align-items: center; gap: 6px;
+  padding: 0 7px; border-bottom: 2px solid transparent; display: inline-flex; align-items: center; gap: 6px;
+  flex: none; white-space: nowrap;
 }
 .tab:hover { color: var(--text); }
 .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
